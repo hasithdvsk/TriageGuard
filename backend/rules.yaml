@@ -1,0 +1,432 @@
+# HC-01: OPD Triage Assistant - Deterministic Clinical Rules & NLP Risk Config
+# Zero external APIs. Human-readable, auditable thresholds for Round 1 Evaluation.
+
+queue_config:
+  num_doctors: 2
+  minutes_per_consultation: 10
+
+vitals_sanitizer:
+  systolic_bp:
+    min: 1
+    max: 300
+    label: "Systolic BP (mmHg)"
+  diastolic_bp:
+    min: 1
+    max: 200
+    label: "Diastolic BP (mmHg)"
+  pulse:
+    min: 1
+    max: 250
+    label: "Pulse (bpm)"
+  temp_c:
+    min: 30.0
+    max: 45.0
+    label: "Temperature (°C)"
+  spo2:
+    min: 50.0
+    max: 100.0
+    label: "SpO2 (%)"
+  age:
+    min: 0
+    max: 120
+    label: "Age (years)"
+  check_bp_inversion: true
+
+esi_overrides:
+  level_1:
+    - id: "hypoxia_severe"
+      field: "spo2"
+      op: "<"
+      threshold: 90.0
+      rule_name: "Severe Hypoxia (SpO2 < 90%)"
+      default_department: "Pulmonology"
+    - id: "hypotension_shock"
+      field: "systolic_bp"
+      op: "<"
+      threshold: 90.0
+      rule_name: "Hypotension / Shock Risk (Systolic BP < 90 mmHg)"
+      default_department: "Emergency / Trauma"
+    - id: "tachycardia_severe"
+      field: "pulse"
+      op: ">"
+      threshold: 140.0
+      rule_name: "Severe Tachycardia (Pulse > 140 bpm)"
+      default_department: "Cardiology"
+    - id: "bradycardia_severe"
+      field: "pulse"
+      op: "<"
+      threshold: 40.0
+      rule_name: "Severe Bradycardia (Pulse < 40 bpm)"
+      default_department: "Cardiology"
+
+  level_2:
+    - id: "hypoxia_moderate"
+      field: "spo2"
+      op: "between"
+      min: 90.0
+      max: 92.0
+      rule_name: "Moderate Hypoxia (SpO2 90-92%)"
+      default_department: "Pulmonology"
+    - id: "hypertensive_crisis"
+      field: "systolic_bp"
+      op: ">"
+      threshold: 180.0
+      rule_name: "Hypertensive Crisis Risk (Systolic BP > 180 mmHg)"
+      default_department: "Cardiology"
+    - id: "hyperpyrexia"
+      field: "temp_c"
+      op: ">="
+      threshold: 40.0
+      rule_name: "Hyperpyrexia (Temp >= 40.0°C)"
+      default_department: "General Medicine"
+    - id: "tachycardia_marked"
+      field: "pulse"
+      op: "between"
+      min: 125.0
+      max: 140.0
+      rule_name: "Marked Tachycardia (Pulse 125-140 bpm)"
+      default_department: "Cardiology"
+
+risk_model:
+  under_triage_cost: 20.0
+  over_triage_cost: 1.0
+  # Bayes optimal threshold = 1 / (1 + 20) = 0.047619
+  elderly_age_threshold: 60
+  elderly_cardiac_neuro_boost: 0.08
+  high_risk_condition_boost: 0.05
+  high_risk_medication_boost: 0.04
+  high_risk_conditions:
+    - "coronary artery disease"
+    - "cad"
+    - "heart disease"
+    - "ischemic heart"
+    - "angina"
+    - "hypertension"
+    - "htn"
+    - "high bp"
+    - "diabetes"
+    - "dm"
+    - "copd"
+    - "asthma"
+    - "stroke"
+    - "ckd"
+    - "heart failure"
+  high_risk_medications:
+    - "nitroglycerin"
+    - "sorbitrate"
+    - "aspirin"
+    - "ecosprin"
+    - "clopidogrel"
+    - "warfarin"
+    - "insulin"
+    - "metformin"
+    - "salbutamol"
+    - "inhaler"
+    - "blood thinner"
+
+  borderline_vitals_boosts:
+    spo2_borderline:        # 93 - 94%
+      min: 93.0
+      max: 94.9
+      boost: 0.06
+      label: "Borderline SpO2 (93-94%)"
+    bp_low_borderline:      # 90 - 99 mmHg
+      min: 90.0
+      max: 99.0
+      boost: 0.05
+      label: "Low-Normal Systolic BP (90-99 mmHg)"
+    bp_high_borderline:     # 160 - 180 mmHg
+      min: 160.0
+      max: 180.0
+      boost: 0.04
+      label: "Elevated Systolic BP (160-180 mmHg)"
+    pulse_elevated:         # 105 - 124 bpm
+      min: 105.0
+      max: 124.0
+      boost: 0.015
+      label: "Moderate Tachycardia (105-124 bpm)"
+    temp_high_fever:        # 38.6 - 39.9 C
+      min: 38.6
+      max: 39.9
+      boost: 0.015
+      label: "High Fever (38.6-39.9°C)"
+    temp_low_fever:         # 37.8 - 38.5 C
+      min: 37.8
+      max: 38.5
+      boost: 0.01
+      label: "Low-Grade Fever (37.8-38.5°C)"
+
+nlp_patterns:
+  # --- CARDIOLOGY RED FLAGS ---
+  - id: "chest_pain_hindi"
+    label: "Chest Pain (Seene Mein Dard)"
+    department: "Cardiology"
+    risk_weight: 0.22
+    is_red_flag: true
+    phrases:
+      - "seene mein dard"
+      - "sine mein dard"
+      - "seene me dard"
+      - "sine me dard"
+      - "chhati mein dard"
+      - "chhati me dard"
+      - "chhati dard"
+      - "dil mein dard"
+      - "chest pain"
+      - "crushing chest"
+      - "severe chest pain"
+  - id: "chest_tightness"
+    label: "Chest Tightness / Heaviness"
+    department: "Cardiology"
+    risk_weight: 0.16
+    is_red_flag: true
+    phrases:
+      - "heavy chest"
+      - "chest tightness"
+      - "chest pressure"
+      - "seene mein bhari"
+      - "seene mein jakdan"
+      - "chhati bhari"
+  - id: "diaphoresis"
+    label: "Diaphoresis / Cold Sweat (Paseena)"
+    department: "Cardiology"
+    risk_weight: 0.16
+    is_red_flag: true
+    phrases:
+      - "paseena"
+      - "pasina"
+      - "thanda paseena"
+      - "cold sweat"
+      - "sweating"
+      - "diaphoresis"
+  - id: "radiating_arm_pain"
+    label: "Radiating Left Arm / Jaw Numbness"
+    department: "Cardiology"
+    risk_weight: 0.14
+    is_red_flag: true
+    phrases:
+      - "left arm numbness"
+      - "left arm pain"
+      - "baayein haath mein sunn"
+      - "baye hath me dard"
+      - "arm numbness"
+      - "jaw pain"
+      - "shoulder radiation"
+  - id: "palpitations"
+    label: "Palpitations / Ghabrahat"
+    department: "Cardiology"
+    risk_weight: 0.06
+    is_red_flag: true
+    phrases:
+      - "ghabrahat"
+      - "dil ki dhadkan tez"
+      - "dhadkan tez"
+      - "palpitations"
+      - "racing heart"
+
+  # --- PULMONOLOGY RED FLAGS ---
+  - id: "dyspnea"
+    label: "Acute Dyspnea / Breathlessness (Saans Phoolna)"
+    department: "Pulmonology"
+    risk_weight: 0.20
+    is_red_flag: true
+    phrases:
+      - "saans phool"
+      - "sans phool"
+      - "saans lene mein takleef"
+      - "saans ki dikkat"
+      - "saans atak"
+      - "dam ghut"
+      - "shortness of breath"
+      - "difficulty breathing"
+      - "breathlessness"
+      - "dyspnea"
+      - "unable to breathe"
+      - "gasping"
+  - id: "hemoptysis_asthma"
+    label: "Severe Wheezing / Hemoptysis"
+    department: "Pulmonology"
+    risk_weight: 0.16
+    is_red_flag: true
+    phrases:
+      - "khansi mein khoon"
+      - "khoon ki khansi"
+      - "hemoptysis"
+      - "severe wheezing"
+      - "asthma attack"
+      - "wheezing"
+
+  # --- NEUROLOGY RED FLAGS ---
+  - id: "unconscious_syncope"
+    label: "Altered Consciousness / Syncope (Behoshi)"
+    department: "Neurology"
+    risk_weight: 0.35
+    is_red_flag: true
+    phrases:
+      - "behoshi"
+      - "behosh"
+      - "unconscious"
+      - "fainted"
+      - "fainting"
+      - "syncope"
+      - "unresponsive"
+      - "gir gaya"
+  - id: "stroke_seizure"
+    label: "Focal Deficit / Seizure (Daura / Lakwa)"
+    department: "Neurology"
+    risk_weight: 0.30
+    is_red_flag: true
+    phrases:
+      - "daura"
+      - "mirgi"
+      - "seizure"
+      - "fits"
+      - "lakwa"
+      - "paralysis"
+      - "facial droop"
+      - "slurred speech"
+      - "bolne mein dikkat"
+      - "one side weakness"
+      - "haath pair sunn"
+      - "sudden severe headache"
+      - "sir mein tez dard"
+  - id: "dizziness"
+    label: "Dizziness / Vertigo (Chakkar)"
+    department: "Neurology"
+    risk_weight: 0.032
+    is_red_flag: false
+    phrases:
+      - "chakkar"
+      - "dizzy"
+      - "dizziness"
+      - "vertigo"
+      - "lightheaded"
+
+  # --- EMERGENCY / TRAUMA RED FLAGS ---
+  - id: "trauma_bleeding"
+    label: "Acute Trauma / Heavy Bleeding"
+    department: "Emergency / Trauma"
+    risk_weight: 0.32
+    is_red_flag: true
+    phrases:
+      - "heavy bleeding"
+      - "bahut khoon"
+      - "khoon beh"
+      - "severe bleeding"
+      - "road accident"
+      - "accident"
+      - "head injury"
+      - "sir par chot"
+      - "deep cut"
+      - "stab"
+      - "fracture"
+      - "haddi toot"
+      - "burn"
+      - "jal gaya"
+      - "poison"
+      - "zahar"
+      - "snake bite"
+      - "saamp"
+      - "trauma"
+
+  # --- GENERAL MEDICINE (URGENT & ROUTINE) ---
+  - id: "abdominal_gi"
+    label: "Abdominal Pain / Persistent Vomiting"
+    department: "General Medicine"
+    risk_weight: 0.032
+    is_red_flag: false
+    phrases:
+      - "pet mein dard"
+      - "pet dard"
+      - "abdominal pain"
+      - "stomach pain"
+      - "ulti"
+      - "vomiting"
+      - "loose motion"
+      - "dast"
+      - "diarrhea"
+  - id: "high_fever_symptom"
+    label: "High Fever (Tez Bukhar)"
+    department: "General Medicine"
+    risk_weight: 0.015
+    is_red_flag: false
+    phrases:
+      - "tez bukhar"
+      - "high fever"
+      - "chills"
+      - "kampkampi"
+  - id: "mild_fever_cold"
+    label: "Mild Fever / URI (Halka Bukhar / Sardi)"
+    department: "General Medicine"
+    risk_weight: 0.010
+    is_red_flag: false
+    phrases:
+      - "halka bukhar"
+      - "bukhar"
+      - "fever"
+      - "sardi"
+      - "zukam"
+      - "khansi"
+      - "cough"
+      - "cold"
+      - "sore throat"
+      - "gale mein dard"
+      - "body ache"
+      - "badan dard"
+      - "headache"
+      - "sir dard"
+      - "ear pain"
+      - "kaan dard"
+      - "toothache"
+      - "daant dard"
+      - "back pain"
+      - "kamar dard"
+      - "joint pain"
+      - "knee pain"
+      - "runny nose"
+      - "naak behna"
+      - "weakness"
+      - "kamzori"
+      - "acidity"
+      - "gas"
+  - id: "minor_routine"
+    label: "Minor Sprain / Routine Complaint"
+    department: "General Medicine"
+    risk_weight: 0.005
+    is_red_flag: false
+    phrases:
+      - "sprain"
+      - "moch"
+      - "minor"
+      - "mild"
+      - "halka"
+      - "rash"
+      - "khujli"
+      - "dressing"
+      - "follow up"
+      - "refill"
+      - "constipation"
+      - "kabz"
+
+abstention_rules:
+  vague_phrases:
+    - "pata nahi"
+    - "not sure"
+    - "idk"
+    - "dont know"
+    - "don't know"
+    - "nothing"
+    - "test"
+    - "na"
+    - "n/a"
+    - "unknown"
+    - "kuch nahi"
+    - "something wrong"
+  contradiction_calm_phrases:
+    - "patient fine"
+    - "totally fine"
+    - "walking fine"
+    - "no problem"
+    - "bilkul theek"
+    - "koi dikkat nahi"
+    - "asymptomatic"
