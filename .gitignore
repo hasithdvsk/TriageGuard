@@ -1,0 +1,18 @@
+# Datasets and trained model artifacts (keep out of git and submission zip)
+data/
+models/
+.env
+.venv/
+venv/
+node_modules/
+
+# Python & IDE caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+*.log
+score_*.json
+baseline_*.csv
+tmp/

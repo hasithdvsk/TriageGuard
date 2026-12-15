@@ -1,0 +1,274 @@
+"""Module F & G: Cost-optimal decision layer, inference engine (<200ms/patient),
+and official submission writer.
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import joblib
+import numpy as np
+import pandas as pd
+from scipy.sparse import hstack
+
+from .config import (
+    COST_ABSTAIN_ASSESSABLE,
+    COST_MISSED_EMERGENCY,
+    COST_OVER_CAP,
+    COST_OVER_PER_LEVEL,
+    COST_UNDER_PER_LEVEL,
+    MODELS_DIR,
+    RED_FLAG_CODES,
+    SUBMISSION_PATH,
+)
+from .features import build_features
+from .rules import RuleEvalResult, apply_post_ml_escalation
+
+# Precompute 5x5 cost matrix C[true_idx 0..4, pred_idx 0..4] matching evaluate.py
+_COST_MATRIX = np.zeros((5, 5), dtype=float)
+for _t in range(1, 6):
+    for _p in range(1, 6):
+        if _t <= 2:
+            _COST_MATRIX[_t - 1, _p - 1] = 0.0 if _p <= 2 else COST_MISSED_EMERGENCY
+        elif _p > _t:
+            _COST_MATRIX[_t - 1, _p - 1] = COST_UNDER_PER_LEVEL * (_p - _t)
+        elif _p < _t:
+            _COST_MATRIX[_t - 1, _p - 1] = min(COST_OVER_PER_LEVEL * (_t - _p), COST_OVER_CAP)
+        else:
+            _COST_MATRIX[_t - 1, _p - 1] = 0.0
+
+
+def cost_optimal_actions(
+    p_levels: np.ndarray,
+    p_emerg_bin: np.ndarray,
+    p_unassess: np.ndarray,
+    safety_boost: float = 1.0,
+    emerg_blend: float = 0.5,
+) -> tuple[list[int | str], np.ndarray, np.ndarray]:
+    """Choose action in {1, 2, 3, 4, 5, ABSTAIN} minimizing expected cost.
+
+    Args:
+        p_levels: (N, 5) calibrated probabilities for levels 1..5
+        p_emerg_bin: (N,) calibrated binary emergency probability
+        p_unassess: (N,) probability that assessable == 0
+        safety_boost: >= 1.0 multiplier on missed-emergency cost to enforce target recall
+        emerg_blend: weight for blending binary emergency probability into P(L1+L2)
+    """
+    n = len(p_levels)
+    p = np.clip(p_levels.copy(), 1e-6, 1.0)
+    p /= p.sum(axis=1, keepdims=True)
+
+    # Blend level-sum emergency prob with dedicated binary emergency expert
+    p_em_lvl = p[:, 0] + p[:, 1]
+    p_em = np.clip((1.0 - emerg_blend) * p_em_lvl + emerg_blend * p_emerg_bin, 1e-6, 0.9999)
+
+    # Rescale L1/L2 and L3/L4/L5 so p[:,0]+p[:,1] == p_em while keeping internal ratios
+    p_non = np.maximum(1.0 - p_em_lvl, 1e-6)
+    p_adj = np.zeros_like(p)
+    p_adj[:, 0] = p[:, 0] * (p_em / np.maximum(p_em_lvl, 1e-6))
+    p_adj[:, 1] = p[:, 1] * (p_em / np.maximum(p_em_lvl, 1e-6))
+    for k in range(2, 5):
+        p_adj[:, k] = p[:, k] * ((1.0 - p_em) / p_non)
+
+    # Build effective cost matrix (optionally boosting missed-emergency penalty for high recall)
+    cost_mat = _COST_MATRIX.copy()
+    cost_mat[0:2, 2:5] = COST_MISSED_EMERGENCY * safety_boost
+
+    exp_costs = p_adj @ cost_mat  # (N, 5)
+    # Expected cost of ABSTAIN = 1.5 * P(assessable=1) * P(non-emergency)
+    cost_abstain = COST_ABSTAIN_ASSESSABLE * (1.0 - np.clip(p_unassess, 0.0, 1.0)) * (1.0 - p_em)
+
+    actions: list[int | str] = []
+    confs = np.zeros(n, dtype=float)
+    for i in range(n):
+        best_lvl = int(np.argmin(exp_costs[i])) + 1
+        # Preserve L1 when P(L1) is clearly dominant over L2 (since cost(t<=2, p<=2)==0 for both)
+        if best_lvl == 2 and p_adj[i, 0] > p_adj[i, 1] and p_adj[i, 0] >= 0.35:
+            best_lvl = 1
+
+        if (p_unassess[i] >= 0.40 or p_em[i] < 0.35) and cost_abstain[i] <= exp_costs[i, best_lvl - 1]:
+            actions.append("ABSTAIN")
+            confs[i] = float(max(p_unassess[i], 0.5))
+        else:
+            actions.append(best_lvl)
+            confs[i] = float(np.max(p_adj[i]))
+
+    return actions, confs, p_adj
+
+
+class TriageEngine:
+    """Loaded inference engine supporting fast single-visit and batch triage."""
+
+    def __init__(self, bundle: dict[str, Any]):
+        self.bundle = bundle
+        self.tab_cols: list[str] = bundle["tab_cols"]
+        self.tfidf_word = bundle["tfidf_word"]
+        self.tfidf_char = bundle["tfidf_char"]
+        self.tab_imputer = bundle["tab_imputer"]
+        self.tab_scaler = bundle["tab_scaler"]
+        self.svd = bundle["svd"]
+        self.lr_level = bundle["lr_level"]
+        self.lr_emerg = bundle["lr_emerg"]
+        self.lr_dept = bundle["lr_dept"]
+        self.rf_models: dict[str, Any] = bundle["rf_models"]
+        self.rf_thresholds: dict[str, float] = bundle["rf_thresholds"]
+        self.hgb_level = bundle["hgb_level"]
+        self.hgb_emerg = bundle["hgb_emerg"]
+        self.hgb_unassess = bundle["hgb_unassess"]
+        self.cal_level_isos = bundle["cal_level_isos"]
+        self.cal_emerg_iso = bundle["cal_emerg_iso"]
+        self.safety_boost = float(bundle.get("safety_boost", 1.15))
+        self.emerg_blend = float(bundle.get("emerg_blend", 0.5))
+
+    @classmethod
+    def load(cls, path=None) -> "TriageEngine":
+        p = path or (MODELS_DIR / "triage_bundle.joblib")
+        bundle = joblib.load(p)
+        return cls(bundle)
+
+    def _transform_meta(self, df: pd.DataFrame):
+        X_tab, meta_df, text_main, text_char = build_features(df)
+        X_tab = X_tab[self.tab_cols]
+
+        Xw = self.tfidf_word.transform(text_main)
+        Xc = self.tfidf_char.transform(text_char)
+        X_text = hstack([Xw, Xc]).tocsr()
+
+        X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab))
+        X_lin = hstack([X_text, X_tab_scaled]).tocsr()
+
+        p_lr_lvl = self.lr_level.predict_proba(X_lin)
+        p_lr_em = self.lr_emerg.predict_proba(X_lin)[:, 1:2]
+        svd_feats = self.svd.transform(X_text)
+
+        rf_probs = np.zeros((len(df), len(RED_FLAG_CODES)), dtype=float)
+        for j, code in enumerate(RED_FLAG_CODES):
+            clf = self.rf_models.get(code)
+            if clf is not None:
+                rf_probs[:, j] = clf.predict_proba(X_lin)[:, 1]
+
+        rf_max = rf_probs.max(axis=1, keepdims=True)
+        rf_sum = rf_probs.sum(axis=1, keepdims=True)
+        X_meta = np.hstack([X_tab.values, svd_feats, p_lr_lvl, p_lr_em, rf_max, rf_sum, rf_probs])
+        return X_tab, meta_df, X_lin, X_meta, rf_probs
+
+    def predict_batch(self, df: pd.DataFrame, return_details: bool = False):
+        X_tab, meta_df, X_lin, X_meta, rf_probs = self._transform_meta(df)
+
+        # Uncalibrated HGB probs -> isotonic calibrated probs
+        raw_lvl = self.hgb_level.predict_proba(X_meta)
+        cal_lvl = np.zeros_like(raw_lvl)
+        for k in range(5):
+            cal_lvl[:, k] = self.cal_level_isos[k].transform(raw_lvl[:, k])
+        cal_lvl = np.clip(cal_lvl, 1e-6, 1.0)
+        cal_lvl /= cal_lvl.sum(axis=1, keepdims=True)
+
+        raw_em = self.hgb_emerg.predict_proba(X_meta)[:, 1]
+        cal_em = np.clip(self.cal_emerg_iso.transform(raw_em), 1e-6, 0.9999)
+
+        p_unassess = self.hgb_unassess.predict_proba(X_meta)[:, 1]
+
+        ml_actions, base_confs, p_adj = cost_optimal_actions(
+            cal_lvl, cal_em, p_unassess, safety_boost=self.safety_boost, emerg_blend=self.emerg_blend
+        )
+
+        # Department probabilities
+        dept_classes = list(self.lr_dept.classes_)
+        dept_probs = self.lr_dept.predict_proba(X_lin)
+        dept_best_idx = np.argmax(dept_probs, axis=1)
+
+        rows = []
+        details = []
+        visit_ids = df["visit_id"].astype(str).tolist() if "visit_id" in df.columns else [f"OPD-{i}" for i in range(len(df))]
+
+        for i in range(len(df)):
+            # ML red flags (suppress text-driven ML red flags when complaint is uninformative)
+            is_uninf = int(X_tab["is_uninformative"].iloc[i]) == 1
+            ml_flags = [] if is_uninf else [
+                RED_FLAG_CODES[j]
+                for j in range(len(RED_FLAG_CODES))
+                if rf_probs[i, j] >= self.rf_thresholds.get(RED_FLAG_CODES[j], 0.35)
+            ]
+            vital_eval = RuleEvalResult(
+                vital_level_cap=int(meta_df["vital_level_cap"].iloc[i]),
+                fired_rules=meta_df["vital_rules_fired"].iloc[i],
+                vital_red_flags=meta_df["vital_red_flags"].iloc[i],
+            )
+            all_flags = sorted(set(ml_flags) | set(vital_eval.vital_red_flags))
+            ml_dept = dept_classes[int(dept_best_idx[i])]
+            age_y = float(meta_df["age_exact_years"].iloc[i])
+            spo2_v = float(meta_df["spo2"].iloc[i]) if not pd.isna(meta_df["spo2"].iloc[i]) else float("nan")
+
+            final_lvl, final_dept, fired_rules = apply_post_ml_escalation(
+                ml_actions[i], vital_eval, all_flags, age_y, ml_dept, spo2=spo2_v
+            )
+
+            # Data-quality penalty on confidence
+            n_usable = int(meta_df["n_usable_vitals"].iloc[i])
+            conf = float(base_confs[i]) * (0.85 + 0.0375 * min(n_usable, 4))
+            if final_lvl in (1, 2) and fired_rules:
+                conf = max(conf, 0.90 if final_lvl == 1 else 0.82)
+            conf = round(float(np.clip(conf, 0.05, 0.99)), 4)
+
+            rf_str = ";".join(all_flags)
+            rows.append((visit_ids[i], final_lvl, final_dept, rf_str, conf))
+
+            if return_details:
+                p_emerg_final = float(p_adj[i, 0] + p_adj[i, 1])
+                details.append({
+                    "visit_id": visit_ids[i],
+                    "triage_level": final_lvl,
+                    "department": final_dept,
+                    "red_flags": all_flags,
+                    "red_flag_scores": {
+                        code: round(float(rf_probs[i, j]), 4)
+                        for j, code in enumerate(RED_FLAG_CODES)
+                        if code in all_flags or rf_probs[i, j] >= 0.15
+                    },
+                    "confidence": conf,
+                    "emergency_probability": round(p_emerg_final, 4),
+                    "unassessable_probability": round(float(p_unassess[i]), 4),
+                    "level_probabilities": {str(k + 1): round(float(p_adj[i, k]), 4) for k in range(5)},
+                    "fired_rules": fired_rules,
+                    "data_quality_warnings": meta_df["data_quality_warnings"].iloc[i],
+                    "cleaned_vitals": {
+                        "sbp": None if pd.isna(meta_df["sbp"].iloc[i]) else float(meta_df["sbp"].iloc[i]),
+                        "dbp": None if pd.isna(meta_df["dbp"].iloc[i]) else float(meta_df["dbp"].iloc[i]),
+                        "hr": None if pd.isna(meta_df["hr"].iloc[i]) else float(meta_df["hr"].iloc[i]),
+                        "temp_c": None if pd.isna(meta_df["temp"].iloc[i]) else float(meta_df["temp"].iloc[i]),
+                        "spo2_pct": None if pd.isna(meta_df["spo2"].iloc[i]) else float(meta_df["spo2"].iloc[i]),
+                        "n_usable_vitals": n_usable,
+                    },
+                    "normalized_complaint": meta_df["norm_complaint"].iloc[i],
+                    "ml_suggested_level": ml_actions[i],
+                    "was_escalated_by_rule": bool(
+                        any(r["rule_id"].startswith("RULE_L") for r in fired_rules)
+                        and str(final_lvl) != str(ml_actions[i])
+                    ),
+                })
+
+        pred_df = pd.DataFrame(rows, columns=["visit_id", "triage_level", "department", "red_flags", "confidence"])
+        if return_details:
+            return pred_df, details
+        return pred_df
+
+    def predict_one(self, record: dict[str, Any]) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        df = pd.DataFrame([record])
+        _, details = self.predict_batch(df, return_details=True)
+        res = details[0]
+        res["inference_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+        return res
+
+
+def generate_submission(input_csv=None, out_csv=None, model_path=None) -> pd.DataFrame:
+    from .config import DATA_DIR
+
+    in_path = input_csv or (DATA_DIR / "intake_test.csv")
+    out_path = out_csv or SUBMISSION_PATH
+    df = pd.read_csv(in_path, encoding="utf-8")
+    engine = TriageEngine.load(model_path)
+    pred = engine.predict_batch(df, return_details=False)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    pred.to_csv(out_path, index=False, encoding="utf-8")
+    return pred
