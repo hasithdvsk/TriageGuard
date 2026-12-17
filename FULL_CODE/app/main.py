@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ from FULL_CODE.src.queue_sim import run_and_save_simulation  # noqa: E402
 from FULL_CODE.src.text_norm import LEXICON_PATTERNS, normalize_text  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent / "frontend" / "dist"
 OVERRIDE_LOG_PATH = MODELS_DIR / "override_log.jsonl"
 
 _RF_DEFS: dict[str, str] = {}
@@ -111,6 +112,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+if (FRONTEND_DIST_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="frontend-assets")
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -254,12 +257,24 @@ def _startup() -> None:
         pass
 
 
+def _frontend_index() -> Path:
+    dist_index = FRONTEND_DIST_DIR / "index.html"
+    if dist_index.exists():
+        return dist_index
+    static_index = STATIC_DIR / "index.html"
+    if static_index.exists():
+        return static_index
+    raise HTTPException(status_code=404, detail="Frontend index.html not found")
+
+
+def _wants_html(request: Request) -> bool:
+    return "text/html" in request.headers.get("accept", "").lower()
+
+
 @app.get("/")
+@app.get("/triage")
 def serve_frontend():
-    index_file = STATIC_DIR / "index.html"
-    if not index_file.exists():
-        raise HTTPException(status_code=404, detail="Frontend index.html not found")
-    return FileResponse(str(index_file))
+    return FileResponse(str(_frontend_index()))
 
 
 @app.get("/health")
@@ -391,7 +406,9 @@ def get_samples():
 
 
 @app.get("/metrics")
-def get_metrics():
+def get_metrics(request: Request):
+    if _wants_html(request) and (FRONTEND_DIST_DIR / "index.html").exists():
+        return FileResponse(str(FRONTEND_DIST_DIR / "index.html"))
     metrics_path = MODELS_DIR / "val_metrics.json"
     if not metrics_path.exists():
         raise HTTPException(status_code=404, detail="Validation metrics not found. Run train.py first.")
@@ -437,7 +454,9 @@ def get_simulation():
 
 
 @app.get("/queue")
-def get_queue(mode: str = Query("priority", pattern="^(priority|fcfs)$")):
+def get_queue(request: Request, mode: str = Query("priority", pattern="^(priority|fcfs)$")):
+    if _wants_html(request) and (FRONTEND_DIST_DIR / "index.html").exists():
+        return FileResponse(str(FRONTEND_DIST_DIR / "index.html"))
     _seed_initial_queue(12)
     items = [q for q in _QUEUE if q.get("status", "waiting") == "waiting"]
     if mode == "priority":

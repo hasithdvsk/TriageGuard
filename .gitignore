@@ -5,6 +5,8 @@ models/
 .venv/
 venv/
 node_modules/
+dist/
+*.tsbuildinfo
 
 # Python & IDE caches
 __pycache__/
