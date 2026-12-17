@@ -25,23 +25,23 @@ export function SceneSolution() {
     <section
       id="scene-3"
       data-scene="2"
-      className="min-h-screen flex items-center py-20 border-t"
+      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t"
       style={{ borderColor: "var(--line)" }}
     >
       <div className="tg-container">
         <div className="tg-grid">
-          <div className="col-span-12 lg:col-span-9 flex flex-col gap-6">
+          <div className="col-span-12 lg:col-span-9 flex flex-col gap-4">
             <span className="type-14 font-medium uppercase tracking-wider" style={{ color: "var(--accent)" }}>
               03 · Priority Routing
             </span>
-            <h2 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
+            <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               Emergencies jump the queue immediately.
             </h2>
           </div>
 
-          <div className="col-span-12 pt-4">
-            <div className="tg-card p-8 overflow-hidden">
-              <div className="flex items-center gap-4">
+          <div className="col-span-12 pt-2">
+            <div className="tg-card p-6 sm:p-8 overflow-hidden">
+              <div className="relative flex items-center gap-3 sm:gap-4 py-3">
                 {QUEUE_SLOTS.map((slot) => (
                   <span
                     key={slot}
@@ -55,12 +55,12 @@ export function SceneSolution() {
                 ))}
                 <span
                   data-solution-red
-                  className="block h-6 w-6 shrink-0 rounded-full"
+                  className="block h-6 w-6 shrink-0 rounded-full shadow-sm"
                   style={{ backgroundColor: "var(--l1)" }}
                   title="Emergency patient promoted to front"
                 />
               </div>
-              <p className="mt-5 type-14" style={{ color: "var(--muted)" }}>
+              <p className="mt-4 mb-0 type-14" style={{ color: "var(--muted)" }}>
                 True emergencies leapfrog routine tokens while non-urgent visits wait in safe priority order.
               </p>
             </div>

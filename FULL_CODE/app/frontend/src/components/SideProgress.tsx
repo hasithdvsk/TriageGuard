@@ -9,7 +9,7 @@ export function SideProgress({ scenes, activeIndex, isDarkScene, onSelect }: Sid
   return (
     <aside
       aria-label="Landing scene progress"
-      className="fixed right-6 top-1/2 z-30 hidden -translate-y-1/2 lg:flex flex-col items-end gap-3"
+      className="fixed right-6 top-1/2 z-30 hidden -translate-y-1/2 xl:flex flex-col items-end gap-3"
     >
       {scenes.map((scene, idx) => {
         const active = idx === activeIndex;
@@ -25,16 +25,17 @@ export function SideProgress({ scenes, activeIndex, isDarkScene, onSelect }: Sid
             className="group flex items-center gap-3 bg-transparent border-0 p-1 cursor-pointer"
           >
             <span
-              className="text-xs font-medium transition-opacity"
+              className={`text-xs font-medium transition-opacity duration-150 ${
+                active ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+              }`}
               style={{
                 color: active ? textColor : mutedColor,
-                opacity: active ? 1 : 0,
               }}
             >
               0{idx + 1} · {scene.label}
             </span>
             <span
-              className="block rounded-full transition-all"
+              className="block rounded-full transition-all duration-200"
               style={{
                 width: active ? "24px" : "8px",
                 height: "8px",

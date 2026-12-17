@@ -1,47 +1,49 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-html {
-  background-color: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 16px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-}
+  html {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
 
-body {
-  margin: 0;
-  background-color: var(--bg);
-  color: var(--ink);
-  overflow-x: hidden;
-}
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--ink);
+    overflow-x: hidden;
+  }
 
-h1,
-h2,
-h3,
-h4,
-.font-heading {
-  font-family: var(--font-heading);
-  letter-spacing: -0.025em;
-  margin: 0;
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-heading {
+    font-family: var(--font-heading);
+    letter-spacing: -0.025em;
+    margin: 0;
+  }
 }
 
 .type-72 {
   font-size: var(--text-72);
-  line-height: 1.04;
+  line-height: 1.08;
   font-weight: 700;
 }
 
 .type-40 {
   font-size: var(--text-40);
-  line-height: 1.12;
+  line-height: 1.16;
   font-weight: 600;
 }
 

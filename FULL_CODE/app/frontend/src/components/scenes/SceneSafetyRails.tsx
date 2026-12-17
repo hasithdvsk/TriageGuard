@@ -27,7 +27,7 @@ export function SceneSafetyRails() {
     <section
       id="scene-5"
       data-scene="4"
-      className="tg-dark-section min-h-screen flex items-center py-24"
+      className="tg-dark-section min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16"
     >
       <div className="tg-container">
         <div className="tg-grid">

@@ -31,13 +31,12 @@ export function RouteTransition({ routeKey, instant = false, children }: RouteTr
           }
           gsap.fromTo(
             ref.current,
-            { opacity: 0, y: 12 },
+            { opacity: 0 },
             {
               opacity: 1,
-              y: 0,
               duration: ANIM_CONFIG.durRoute,
               ease: ANIM_CONFIG.easePrimary,
-              clearProps: "transform,opacity",
+              clearProps: "opacity",
             }
           );
         }

@@ -5,7 +5,7 @@ export function SceneProblem() {
     <section
       id="scene-2"
       data-scene="1"
-      className="min-h-screen flex items-center py-20 border-t"
+      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t"
       style={{ borderColor: "var(--line)" }}
     >
       <div className="tg-container">

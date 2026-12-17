@@ -71,7 +71,7 @@ export function SceneResults({ metrics }: SceneResultsProps) {
     <section
       id="scene-6"
       data-scene="5"
-      className="min-h-screen flex items-center py-24 border-t"
+      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t"
       style={{ borderColor: "var(--line)" }}
     >
       <div className="tg-container">

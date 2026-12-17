@@ -6,7 +6,7 @@ export function SceneResponsibility() {
     <section
       id="scene-7"
       data-scene="6"
-      className="tg-dark-section min-h-screen flex items-center py-24"
+      className="tg-dark-section min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16"
     >
       <div className="tg-container">
         <div className="tg-grid">

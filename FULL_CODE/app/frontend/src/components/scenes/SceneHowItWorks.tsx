@@ -32,22 +32,22 @@ export function SceneHowItWorks() {
     <section
       id="scene-4"
       data-scene="3"
-      className="min-h-screen flex items-center py-20 border-t overflow-hidden"
+      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t overflow-hidden"
       style={{ borderColor: "var(--line)" }}
     >
       <div className="tg-container">
         <div className="tg-grid">
-          <div className="col-span-12 lg:col-span-9 flex flex-col gap-4 pb-8">
+          <div className="col-span-12 lg:col-span-9 flex flex-col gap-4 pb-4">
             <span className="type-14 font-medium uppercase tracking-wider" style={{ color: "var(--muted)" }}>
               04 · How It Works
             </span>
-            <h2 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
+            <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               Four deterministic and ML stages under 200 ms.
             </h2>
           </div>
 
-          <div className="col-span-12">
-            <div data-how-track className="grid grid-cols-1 md:flex gap-6">
+          <div data-how-viewport className="col-span-12 overflow-hidden">
+            <div data-how-track className="grid grid-cols-1 md:flex md:w-max gap-6">
               {STEPS.map((step) => {
                 const Icon = step.icon;
                 return (

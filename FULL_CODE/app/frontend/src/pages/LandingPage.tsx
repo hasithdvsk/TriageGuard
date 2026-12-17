@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import Lenis from "lenis";
 import { api, type MetricsPayload } from "../api/client";
-import { ANIM_CONFIG, ScrollTrigger } from "../animations/config";
+import { ANIM_CONFIG, ScrollTrigger, gsap } from "../animations/config";
 import {
   buildHeroTimeline,
   buildHowItWorksTimeline,
@@ -11,7 +11,6 @@ import {
   buildResultsTimeline,
   buildSafetyRailsTimeline,
   buildSolutionTimeline,
-  refreshScrollAfterFonts,
 } from "../animations/timelines";
 import { SideProgress } from "../components/SideProgress";
 import { SceneHero } from "../components/scenes/SceneHero";
@@ -34,6 +33,8 @@ const SCENES = [
 
 export function LandingPage() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lenisRef = useRef<Lenis | null>(null);
+  const activeIndexRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [metrics, setMetrics] = useState<MetricsPayload | null>(null);
 
@@ -41,27 +42,39 @@ export function LandingPage() {
     api.metrics().then(setMetrics).catch(() => {});
   }, []);
 
-  // Optional Lenis smooth scroll on "/" only, disabled when reduced motion is requested
+  // Sync Lenis smooth scroll with GSAP ticker on "/" only
   useEffect(() => {
     const reduced = window.matchMedia(ANIM_CONFIG.reducedMotionQuery).matches;
     if (reduced) return;
 
-    const lenis = new Lenis({ duration: 1.05, smoothWheel: true });
+    const lenis = new Lenis({ duration: 1.0, smoothWheel: true });
+    lenisRef.current = lenis;
     lenis.on("scroll", ScrollTrigger.update);
-    let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = requestAnimationFrame(raf);
+
+    const tick = (time: number) => {
+      lenis.raf(time * 1000);
     };
-    rafId = requestAnimationFrame(raf);
+    gsap.ticker.add(tick);
+    gsap.ticker.lagSmoothing(0);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      gsap.ticker.remove(tick);
       lenis.destroy();
+      lenisRef.current = null;
     };
   }, []);
 
-  // Track active scene for SideProgress + keyboard navigation
+  const jumpToScene = (idx: number) => {
+    const target = document.getElementById(SCENES[idx].id);
+    if (!target) return;
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(target, { offset: -64 });
+    } else {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  // Track active scene for SideProgress + keyboard navigation without recreating observer on scroll
   useEffect(() => {
     const sections = Array.from(document.querySelectorAll<HTMLElement>("[data-scene]"));
     if (!sections.length) return;
@@ -71,11 +84,12 @@ export function LandingPage() {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             const idx = Number((entry.target as HTMLElement).dataset.scene ?? 0);
+            activeIndexRef.current = idx;
             setActiveIndex(idx);
           }
         });
       },
-      { threshold: 0.45 }
+      { rootMargin: "-64px 0px -35% 0px", threshold: 0.2 }
     );
     sections.forEach((s) => observer.observe(s));
 
@@ -84,15 +98,12 @@ export function LandingPage() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "ArrowDown" || e.key === "PageDown") {
         e.preventDefault();
-        const next = Math.min(SCENES.length - 1, activeIndex + 1);
-        document.getElementById(SCENES[next].id)?.scrollIntoView({ behavior: "smooth" });
+        jumpToScene(Math.min(SCENES.length - 1, activeIndexRef.current + 1));
       } else if (e.key === "ArrowUp" || e.key === "PageUp") {
         e.preventDefault();
-        const prev = Math.max(0, activeIndex - 1);
-        document.getElementById(SCENES[prev].id)?.scrollIntoView({ behavior: "smooth" });
+        jumpToScene(Math.max(0, activeIndexRef.current - 1));
       } else if (/^[1-7]$/.test(e.key)) {
-        const idx = Number(e.key) - 1;
-        document.getElementById(SCENES[idx].id)?.scrollIntoView({ behavior: "smooth" });
+        jumpToScene(Number(e.key) - 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -101,36 +112,58 @@ export function LandingPage() {
       observer.disconnect();
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [activeIndex]);
+  }, []);
 
+  // Build GSAP timelines once after fonts are ready so SplitText & pin measurements stay exact
   useGSAP(
     () => {
       const root = containerRef.current;
       if (!root) return;
-      const s1 = root.querySelector<HTMLElement>("#scene-1");
-      const s2 = root.querySelector<HTMLElement>("#scene-2");
-      const s3 = root.querySelector<HTMLElement>("#scene-3");
-      const s4 = root.querySelector<HTMLElement>("#scene-4");
-      const s5 = root.querySelector<HTMLElement>("#scene-5");
-      const s6 = root.querySelector<HTMLElement>("#scene-6");
-      const s7 = root.querySelector<HTMLElement>("#scene-7");
 
-      if (s1) buildHeroTimeline(s1);
-      if (s2) buildProblemTimeline(s2);
-      if (s3) buildSolutionTimeline(s3);
-      if (s4) buildHowItWorksTimeline(s4);
-      if (s5) buildSafetyRailsTimeline(s5);
-      if (s6) buildResultsTimeline(s6);
-      if (s7) buildResponsibilityTimeline(s7);
+      let cancelled = false;
+      const mms: gsap.MatchMedia[] = [];
 
-      refreshScrollAfterFonts();
+      const init = () => {
+        if (cancelled) return;
+        const s1 = root.querySelector<HTMLElement>("#scene-1");
+        const s2 = root.querySelector<HTMLElement>("#scene-2");
+        const s3 = root.querySelector<HTMLElement>("#scene-3");
+        const s4 = root.querySelector<HTMLElement>("#scene-4");
+        const s5 = root.querySelector<HTMLElement>("#scene-5");
+        const s6 = root.querySelector<HTMLElement>("#scene-6");
+        const s7 = root.querySelector<HTMLElement>("#scene-7");
+
+        if (s1) mms.push(buildHeroTimeline(s1));
+        if (s2) mms.push(buildProblemTimeline(s2));
+        if (s3) mms.push(buildSolutionTimeline(s3));
+        if (s4) mms.push(buildHowItWorksTimeline(s4));
+        if (s5) mms.push(buildSafetyRailsTimeline(s5));
+        if (s6) mms.push(buildResultsTimeline(s6));
+        if (s7) mms.push(buildResponsibilityTimeline(s7));
+
+        ScrollTrigger.refresh();
+      };
+
+      const fontsReady = document.fonts?.ready
+        ? Promise.race([document.fonts.ready, new Promise<void>((res) => setTimeout(res, 300))])
+        : Promise.resolve();
+
+      fontsReady.then(init);
+
+      return () => {
+        cancelled = true;
+        mms.forEach((mm) => mm.revert());
+      };
     },
-    { scope: containerRef, dependencies: [metrics !== null] }
+    { scope: containerRef, dependencies: [] }
   );
 
-  const jumpToScene = (idx: number) => {
-    document.getElementById(SCENES[idx].id)?.scrollIntoView({ behavior: "smooth" });
-  };
+  // Refresh ScrollTrigger measurements cleanly once live metrics populate Scene 6
+  useEffect(() => {
+    if (metrics) {
+      ScrollTrigger.refresh();
+    }
+  }, [metrics]);
 
   return (
     <div ref={containerRef}>
