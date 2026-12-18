@@ -14,7 +14,8 @@ export default defineConfig({
       "/metrics": "http://127.0.0.1:8000",
       "/samples": "http://127.0.0.1:8000",
       "/reference": "http://127.0.0.1:8000",
-      "/simulation": "http://127.0.0.1:8000"
+      "/simulation": "http://127.0.0.1:8000",
+      "/assistant": "http://127.0.0.1:8000"
     }
   }
 });

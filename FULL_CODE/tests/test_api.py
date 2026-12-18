@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from FULL_CODE.app.assistant import detect_language, extract_intake_hints
 from FULL_CODE.app.main import app
 from FULL_CODE.app.service import extract_red_flag_evidence, priority_sort_key
 
@@ -19,6 +20,18 @@ def test_core_service_logic_without_web_framework():
 
     evidence = extract_red_flag_evidence("RF_HIGH_FEVER_INFANT", "bachchi garam hai", {"temp_c": 38.6})
     assert "38.6" in evidence
+
+    assert detect_language("seene mein dard aur saans phool rahi hai") == "hi-IN"
+    assert detect_language("सीने में दर्द") == "hi-IN"
+    assert detect_language("chest pain for 2 hours") == "en-IN"
+
+    hints = extract_intake_hints("68 years male BP 100/64 pulse 112 spo2 88 temp 101.6")
+    assert hints["age_years"] == 68
+    assert hints["sex"] == "M"
+    assert hints["bp_systolic"] == 100.0 and hints["bp_diastolic"] == 64.0
+    assert hints["pulse_bpm"] == 112.0
+    assert hints["spo2_pct"] == 88.0
+    assert hints["temp_c"] == 101.6
 
 
 def test_api_endpoints_and_input_validation():
@@ -78,3 +91,30 @@ def test_api_endpoints_and_input_validation():
 
         blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
         assert "access-control-allow-origin" not in blocked.headers
+
+        # Multilingual voice & chat assistant queries
+        chat_en = client.post("/assistant/chat", json={"message": "68 years male chest pain and sweating, spo2 88"})
+        assert chat_en.status_code == 200
+        ce = chat_en.json()
+        assert ce["intent"] == "symptom_triage"
+        assert ce["triage_preview"]["triage_level"] in {1, 2}
+
+        chat_hi = client.post("/assistant/chat", json={"message": "seene mein dard aur saans phool rahi hai"})
+        assert chat_hi.status_code == 200
+        assert chat_hi.json()["language"] == "hi-IN"
+        assert chat_hi.json()["intent"] == "symptom_triage"
+
+        chat_q = client.post("/assistant/chat", json={"message": "How many patients are waiting in queue?"})
+        assert chat_q.status_code == 200
+        assert chat_q.json()["intent"] == "queue_status"
+
+        chat_m = client.post("/assistant/chat", json={"message": "Show validation metrics and recall"})
+        assert chat_m.status_code == 200
+        assert chat_m.json()["intent"] == "metrics"
+
+        chat_rf = client.post("/assistant/chat", json={"message": "When does ABSTAIN trigger?"})
+        assert chat_rf.status_code == 200
+        assert chat_rf.json()["intent"] == "abstain_rule"
+
+        bad_chat = client.post("/assistant/chat", json={"message": "", "language": "xx"})
+        assert bad_chat.status_code == 422

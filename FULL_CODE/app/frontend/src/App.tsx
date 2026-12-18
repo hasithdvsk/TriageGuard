@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { TopNav } from "./components/TopNav";
 import { RouteTransition } from "./components/RouteTransition";
+import { VoiceAssistantWidget } from "./components/VoiceAssistantWidget";
 import { LandingPage } from "./pages/LandingPage";
 import { TriagePage } from "./pages/TriagePage";
 import { QueuePage } from "./pages/QueuePage";
@@ -23,6 +24,7 @@ function AppShell() {
           </Routes>
         </RouteTransition>
       </div>
+      <VoiceAssistantWidget />
     </div>
   );
 }

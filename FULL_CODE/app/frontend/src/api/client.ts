@@ -88,6 +88,30 @@ export interface SamplePreset {
   record: IntakePayload;
 }
 
+export interface ChatPayload {
+  message: string;
+  language?: "auto" | "en-IN" | "hi-IN" | "ta-IN" | "te-IN" | "mr-IN" | "bn-IN";
+  age_years?: number | null;
+  sex?: "M" | "F" | "Other" | null;
+}
+
+export interface ChatResponse {
+  intent: string;
+  language: string;
+  reply: string;
+  suggested_route?: string;
+  disclaimer: string;
+  triage_preview?: {
+    triage_level: number | "ABSTAIN";
+    department: string;
+    confidence: number;
+    red_flags: string[];
+    fired_rules: FiredRule[];
+    data_quality_warnings: string[];
+    intake_prefill: IntakePayload;
+  };
+}
+
 export interface MetricsPayload {
   validation_metrics: {
     primary_score: number;
@@ -180,4 +204,10 @@ export const api = {
     }),
   overrides: () => fetchJson<{ count: number; overrides: OverrideRecord[] }>("/overrides"),
   metrics: () => fetchJson<MetricsPayload>("/metrics"),
+  chat: (payload: ChatPayload) =>
+    fetchJson<ChatResponse>("/assistant/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
 };

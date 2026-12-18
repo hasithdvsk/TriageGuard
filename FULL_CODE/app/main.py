@@ -25,7 +25,8 @@ from FULL_CODE.src.config import (  # noqa: E402
     RED_FLAG_CODES,
 )
 
-from .schemas import BatchRequest, IntakeVisit, OverrideRequest  # noqa: E402
+from .assistant import answer_query  # noqa: E402
+from .schemas import BatchRequest, ChatRequest, IntakeVisit, OverrideRequest  # noqa: E402
 from .service import SAMPLE_PRESETS, TriageService  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -173,6 +174,11 @@ def record_override(req: OverrideRequest) -> dict[str, Any]:
 @app.get("/overrides")
 def get_overrides() -> dict[str, Any]:
     return {"count": len(service.overrides), "overrides": service.overrides[:50]}
+
+
+@app.post("/assistant/chat")
+def assistant_chat(req: ChatRequest) -> dict[str, Any]:
+    return answer_query(req, service)
 
 
 @app.get("/reference")

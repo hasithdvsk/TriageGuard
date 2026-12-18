@@ -41,3 +41,13 @@ class OverrideRequest(BaseModel):
     override_department: str = Field(default="", max_length=100)
     reason: str = Field(..., min_length=2, max_length=500)
     clinician_name: str = Field(default="Duty Triage Nurse", min_length=1, max_length=100)
+
+
+class ChatRequest(BaseModel):
+    """Validated query payload for the multilingual voice & text assistant."""
+
+    message: str = Field(..., min_length=1, max_length=1000)
+    language: Literal["auto", "en-IN", "hi-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN"] = "auto"
+    age_years: int | None = Field(default=None, ge=0, le=120)
+    sex: Literal["M", "F", "Other"] | None = None
+

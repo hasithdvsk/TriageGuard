@@ -35,6 +35,7 @@ TriageGuard/
     │   ├── main.py               # FastAPI HTTP interface layer (routes, lifespan, restricted CORS)
     │   ├── schemas.py            # Pydantic request validation (types, bounds, lengths, enums)
     │   ├── service.py            # Pure triage/queue/override service logic (unit-testable)
+    │   ├── assistant.py          # Multilingual voice & chat query router (EN/HI/Hinglish/Indic)
     │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + Lenis UI (+ package-lock.json)
     │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
     └── tests/                    # Unit, security/validation & FastAPI integration tests
@@ -47,7 +48,7 @@ TriageGuard/
 
 ### Separation of Responsibilities
 - **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict request validation, SPA serving, and clinician UI.
-- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/src/{cleaning,text_norm,rules,queue_sim,validator}.py`)**: Deterministic vital cleaning, escalation rules, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
+- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
 - **Data + AI (`FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Feature engineering, 4-fold OOF stacked linear + gradient-boosted models, isotonic calibration, and expected-cost optimization.
 - **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS, submission-format, and API checks.
 
@@ -170,6 +171,7 @@ Open **http://127.0.0.1:8000** in your browser.
   - Trained and evaluated solely on the synthetic TalentAP H1 dataset generated under simplified ESI/NEWS2/PALS rules; no lab, ECG, or imaging inputs.
   - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4225`).
   - Queue and override audit state in the local FastAPI demo (`_QUEUE`, `override_log.jsonl`) is single-process demo storage rather than a multi-user hospital EHR database.
+  - Browser voice input/output in `VoiceAssistantWidget` and `/triage` dictation relies on the client browser's Web Speech API (`SpeechRecognition` / `speechSynthesis`), with full text fallback when unsupported.
 
 ---
 
