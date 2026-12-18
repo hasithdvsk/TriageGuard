@@ -6,6 +6,8 @@ import {
   Clock,
   FileSpreadsheet,
   Flag,
+  HelpCircle,
+  Lock,
   Mic,
   MicOff,
   Printer,
@@ -14,8 +16,17 @@ import {
   Stethoscope,
   Upload,
 } from "lucide-react";
-import { api, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
+import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
 import { LevelBadge } from "../components/LevelBadge";
+
+const OVERRIDE_REASONS = [
+  "Visible respiratory distress / cyanosis",
+  "Diaphoresis / silent cardiac presentation",
+  "Symptoms stable or improved on repeat vitals",
+  "Intake vitals or clerk entry error",
+  "High-risk comorbidity or pregnancy concern",
+  "Other clinical judgement (specify)",
+];
 
 const INITIAL_FORM: IntakePayload = {
   age_years: 45,
@@ -118,18 +129,24 @@ export function TriagePage() {
   const [batchResults, setBatchResults] = useState<TriageResult[]>([]);
   const [batchRunning, setBatchRunning] = useState(false);
 
-  // Override state
-  const [showOverride, setShowOverride] = useState(false);
+  // Override state (expanded by default so human-in-the-loop control is immediately usable)
+  const [showOverride, setShowOverride] = useState(true);
   const [ovLevel, setOvLevel] = useState("2");
   const [ovDept, setOvDept] = useState("Emergency/Casualty");
   const [ovClinician, setOvClinician] = useState("Duty Triage Nurse");
-  const [ovReason, setOvReason] = useState("");
+  const [ovReasonSelect, setOvReasonSelect] = useState("");
+  const [ovReasonCustom, setOvReasonCustom] = useState("");
   const [ovSaved, setOvSaved] = useState<string | null>(null);
   const [ovError, setOvError] = useState<string | null>(null);
+  const [hasToken, setHasToken] = useState(Boolean(getClinicianToken()));
+  const [inlinePin, setInlinePin] = useState("");
 
   useEffect(() => {
     api.samples().then((d) => setPresets(d.samples)).catch(() => {});
     api.reference().then((d) => setDepartments(d.departments)).catch(() => {});
+    const onAuth = () => setHasToken(Boolean(getClinicianToken()));
+    window.addEventListener("tg-auth-changed", onAuth);
+    return () => window.removeEventListener("tg-auth-changed", onAuth);
   }, []);
 
   useEffect(() => {
@@ -232,7 +249,7 @@ export function TriagePage() {
       setResult(res);
       setOvLevel(String(res.triage_level));
       if (res.department) setOvDept(res.department);
-      setShowOverride(false);
+      setShowOverride(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to assess visit");
     } finally {
@@ -267,18 +284,42 @@ export function TriagePage() {
     e.preventDefault();
     if (!result) return;
     setOvError(null);
+    const chosenReason =
+      ovReasonSelect === "Other clinical judgement (specify)"
+        ? ovReasonCustom.trim()
+        : ovReasonCustom.trim()
+          ? `${ovReasonSelect}: ${ovReasonCustom.trim()}`
+          : ovReasonSelect;
+    if (!chosenReason) {
+      setOvError("Please pick a clinical override reason.");
+      return;
+    }
     try {
       const resp = await api.override({
         visit_id: result.visit_id,
         override_level: ovLevel,
         override_department: ovDept,
         clinician_name: ovClinician,
-        reason: ovReason,
+        reason: chosenReason,
       });
-      setOvSaved(`Override recorded: Level ${resp.override.override_level} (${resp.override.override_department || "ABSTAIN"})`);
-      setOvReason("");
+      setOvSaved(
+        `Audit logged: Level ${resp.override.override_level} (${resp.override.override_department || "ABSTAIN"}) — "${resp.override.reason}"`
+      );
+      setOvReasonSelect("");
+      setOvReasonCustom("");
     } catch (err) {
-      setOvError(err instanceof Error ? err.message : "Override failed (unlock Clinician PIN in header)");
+      setOvError(err instanceof Error ? err.message : "Override failed (unlock Clinician PIN)");
+    }
+  }
+
+  async function handleInlineUnlock() {
+    setOvError(null);
+    try {
+      await api.login(inlinePin, ovClinician);
+      setInlinePin("");
+      setHasToken(true);
+    } catch (err) {
+      setOvError(err instanceof Error ? err.message : "Invalid clinician PIN");
     }
   }
 
@@ -791,18 +832,61 @@ export function TriagePage() {
                       </div>
                     </div>
 
-                    {/* Data Quality Warnings */}
+                    {/* Unified "Why this level?" Explanation Panel */}
+                    <div
+                      className="rounded-xl border p-4 space-y-3"
+                      style={{ borderColor: "var(--accent)", backgroundColor: "var(--bg)" }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
+                          <HelpCircle size={15} aria-hidden="true" />
+                          <span>Why this level? (Level {result.triage_level})</span>
+                        </div>
+                        <span className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>
+                          P(Emergency): {(result.emergency_probability * 100).toFixed(1)}% · ML base: {result.ml_suggested_level}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 text-xs">
+                        <div>
+                          <strong style={{ color: "var(--ink)" }}>1. Escalation Rule Check: </strong>
+                          <span style={{ color: "var(--muted)" }}>
+                            {result.fired_rules.length > 0
+                              ? result.fired_rules.map((r) => `${r.rule_id} (${r.reason})`).join("; ")
+                              : "No critical-vital escalation triggered; expected-cost policy selected optimal level."}
+                          </span>
+                        </div>
+                        <div>
+                          <strong style={{ color: "var(--ink)" }}>2. Red-Flag Phrases Found: </strong>
+                          <span style={{ color: "var(--muted)" }}>
+                            {result.red_flags_detail && result.red_flags_detail.length > 0
+                              ? result.red_flags_detail.map((rf) => `${rf.code} [${rf.evidence}]`).join("; ")
+                              : "No red-flag phrases matched in complaint."}
+                          </span>
+                        </div>
+                        <div>
+                          <strong style={{ color: "var(--ink)" }}>3. Vitals Data-Quality Check: </strong>
+                          <span style={{ color: "var(--muted)" }}>
+                            {result.data_quality_warnings.length > 0
+                              ? result.data_quality_warnings.join("; ")
+                              : "All entered vitals within physiological plausibility bounds."}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Vitals Data-Quality Alerts */}
                     {result.data_quality_warnings.length > 0 && (
-                      <div className="rounded-xl border p-4" style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}>
+                      <div className="rounded-xl border p-4" style={{ borderColor: "var(--l2)", backgroundColor: "var(--bg)" }}>
                         <div className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--ink)" }}>
-                          Data-quality warnings
+                          Vitals Data-Quality Alerts
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {result.data_quality_warnings.map((w) => (
                             <span
                               key={w}
                               className="tg-badge"
-                              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }}
+                              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--l2)", color: "var(--ink)" }}
                             >
                               {w}
                             </span>
@@ -922,11 +1006,11 @@ export function TriagePage() {
                       )}
                     </div>
 
-                    {/* Human-in-the-loop Override */}
+                    {/* Human-in-the-loop Nurse Override with Required Reason */}
                     <div className="border-t pt-4" style={{ borderColor: "var(--line)" }}>
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--ink)" }}>
-                          Clinician override
+                          Nurse override (human-in-the-loop · audit logged)
                         </span>
                         <button
                           type="button"
@@ -934,7 +1018,7 @@ export function TriagePage() {
                           className="rounded-full border px-3 py-1 text-xs font-medium bg-transparent cursor-pointer"
                           style={{ borderColor: "var(--line)", color: "var(--ink)" }}
                         >
-                          {showOverride ? "Close" : "Override decision"}
+                          {showOverride ? "Hide" : "Open override"}
                         </button>
                       </div>
 
@@ -951,61 +1035,116 @@ export function TriagePage() {
                       )}
 
                       {showOverride && (
-                        <form onSubmit={handleOverride} className="mt-3 flex flex-col gap-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <select
-                              value={ovLevel}
-                              onChange={(e) => setOvLevel(e.target.value)}
-                              className="rounded-lg border px-2.5 py-2 text-xs"
+                        <div className="mt-3 space-y-3">
+                          {!hasToken && (
+                            <div
+                              className="rounded-lg border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                               style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
                             >
-                              <option value="1">1 — Resuscitation</option>
-                              <option value="2">2 — Emergent</option>
-                              <option value="3">3 — Urgent</option>
-                              <option value="4">4 — Less Urgent</option>
-                              <option value="5">5 — Non-Urgent</option>
-                              <option value="ABSTAIN">ABSTAIN</option>
-                            </select>
+                              <span className="inline-flex items-center gap-1.5" style={{ color: "var(--muted)" }}>
+                                <Lock size={12} aria-hidden="true" />
+                                <span>Unlock clinician PIN (demo: 2026) to log override:</span>
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="password"
+                                  value={inlinePin}
+                                  onChange={(e) => setInlinePin(e.target.value)}
+                                  placeholder="PIN"
+                                  className="rounded border px-2 py-1 text-xs w-24"
+                                  style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleInlineUnlock}
+                                  className="rounded-full px-3 py-1 text-xs font-semibold border-0 cursor-pointer"
+                                  style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                                >
+                                  Unlock
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <form onSubmit={handleOverride} className="flex flex-col gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <select
+                                aria-label="Override triage level"
+                                value={ovLevel}
+                                onChange={(e) => setOvLevel(e.target.value)}
+                                className="rounded-lg border px-2.5 py-2 text-xs"
+                                style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                              >
+                                <option value="1">1 — Resuscitation</option>
+                                <option value="2">2 — Emergent</option>
+                                <option value="3">3 — Urgent</option>
+                                <option value="4">4 — Less Urgent</option>
+                                <option value="5">5 — Non-Urgent</option>
+                                <option value="ABSTAIN">ABSTAIN</option>
+                              </select>
+                              <select
+                                aria-label="Override department"
+                                value={ovDept}
+                                onChange={(e) => setOvDept(e.target.value)}
+                                className="rounded-lg border px-2.5 py-2 text-xs"
+                                style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                              >
+                                {departments.map((d) => (
+                                  <option key={d} value={d}>
+                                    {d}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                required
+                                value={ovClinician}
+                                onChange={(e) => setOvClinician(e.target.value)}
+                                placeholder="Nurse / clinician name"
+                                className="rounded-lg border px-2.5 py-2 text-xs"
+                                style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                              />
+                            </div>
+
                             <select
-                              value={ovDept}
-                              onChange={(e) => setOvDept(e.target.value)}
-                              className="rounded-lg border px-2.5 py-2 text-xs"
+                              aria-label="Pick mandatory override reason"
+                              required
+                              value={ovReasonSelect}
+                              onChange={(e) => setOvReasonSelect(e.target.value)}
+                              className="rounded-lg border px-3 py-2 text-xs"
                               style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
                             >
-                              {departments.map((d) => (
-                                <option key={d} value={d}>
-                                  {d}
+                              <option value="">Pick mandatory clinical override reason…</option>
+                              {OVERRIDE_REASONS.map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
                                 </option>
                               ))}
                             </select>
+
                             <input
                               type="text"
-                              required
-                              value={ovClinician}
-                              onChange={(e) => setOvClinician(e.target.value)}
-                              placeholder="Clinician name"
-                              className="rounded-lg border px-2.5 py-2 text-xs"
+                              required={ovReasonSelect === "Other clinical judgement (specify)"}
+                              minLength={ovReasonSelect === "Other clinical judgement (specify)" ? 3 : 0}
+                              value={ovReasonCustom}
+                              onChange={(e) => setOvReasonCustom(e.target.value)}
+                              placeholder={
+                                ovReasonSelect === "Other clinical judgement (specify)"
+                                  ? "Specify clinical reason (required)"
+                                  : "Optional clinical note added to audit log"
+                              }
+                              className="rounded-lg border px-3 py-2 text-xs"
                               style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
                             />
-                          </div>
-                          <input
-                            type="text"
-                            required
-                            minLength={3}
-                            value={ovReason}
-                            onChange={(e) => setOvReason(e.target.value)}
-                            placeholder="Mandatory clinical reason for override (audit logged)"
-                            className="rounded-lg border px-3 py-2 text-xs"
-                            style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
-                          />
-                          <button
-                            type="submit"
-                            className="self-start rounded-full px-4 py-2 text-xs font-semibold border-0 cursor-pointer"
-                            style={{ backgroundColor: "var(--ink)", color: "#FFFFFF" }}
-                          >
-                            Log override
-                          </button>
-                        </form>
+                            <button
+                              type="submit"
+                              className="self-start rounded-full px-4 py-2 text-xs font-semibold border-0 cursor-pointer"
+                              style={{ backgroundColor: "var(--ink)", color: "#FFFFFF" }}
+                            >
+                              Log nurse override
+                            </button>
+                          </form>
+                        </div>
                       )}
                     </div>
                   </div>

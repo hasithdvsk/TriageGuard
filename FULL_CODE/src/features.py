@@ -98,10 +98,23 @@ def build_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, list[s
 
     # Temporal features
     if "arrival_ts" in df.columns:
-        ts = pd.to_datetime(df["arrival_ts"], errors="coerce")
-        cols["arrival_hour"] = ts.dt.hour.fillna(10).astype(int).values
-        cols["arrival_dow"] = ts.dt.dayofweek.fillna(0).astype(int).values
-        cols["is_sunday"] = (cols["arrival_dow"] == 6).astype(int)
+        if n == 1:
+            from datetime import datetime
+            raw_ts = str(df["arrival_ts"].iloc[0] or "")
+            try:
+                dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                cols["arrival_hour"] = np.array([dt.hour], dtype=int)
+                cols["arrival_dow"] = np.array([dt.weekday()], dtype=int)
+                cols["is_sunday"] = np.array([int(dt.weekday() == 6)], dtype=int)
+            except ValueError:
+                cols["arrival_hour"] = np.array([10], dtype=int)
+                cols["arrival_dow"] = np.array([0], dtype=int)
+                cols["is_sunday"] = np.array([0], dtype=int)
+        else:
+            ts = pd.to_datetime(df["arrival_ts"], errors="coerce")
+            cols["arrival_hour"] = ts.dt.hour.fillna(10).astype(int).values
+            cols["arrival_dow"] = ts.dt.dayofweek.fillna(0).astype(int).values
+            cols["is_sunday"] = (cols["arrival_dow"] == 6).astype(int)
     else:
         cols["arrival_hour"] = np.full(n, 10, dtype=int)
         cols["arrival_dow"] = np.zeros(n, dtype=int)

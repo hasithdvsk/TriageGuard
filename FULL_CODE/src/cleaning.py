@@ -42,24 +42,24 @@ def _clean_single_row_warnings(
 ) -> list[str]:
     warnings: list[str] = []
     if bp_zero:
-        warnings.append("BP=0 treated as missing")
+        warnings.append("BP=0 (0/0) treated as not measured (missing)")
     elif bp_swapped:
-        warnings.append(f"Swapped BP corrected ({int(orig_sbp)}/{int(orig_dbp)} -> {int(sbp)}/{int(dbp)})")
+        warnings.append(f"Swapped BP {int(orig_sbp)}/{int(orig_dbp)} corrected to {int(sbp)}/{int(dbp)} mmHg")
     elif (pd.notna(orig_sbp) and pd.isna(sbp)) or (pd.notna(orig_dbp) and pd.isna(dbp)):
-        warnings.append("Implausible BP treated as missing")
+        warnings.append("Implausible BP treated as not measured (missing)")
 
     if pd.notna(orig_hr) and pd.isna(hr):
-        warnings.append(f"Implausible pulse ({orig_hr:g}) treated as missing")
+        warnings.append(f"Implausible pulse ({orig_hr:g}/min) treated as not measured (missing)")
 
     if temp_f and pd.notna(temp):
-        warnings.append(f"Temp {orig_temp:.1f}°F converted to {temp:.1f}°C")
+        warnings.append(f"Temperature {orig_temp:.1f} looks like °F, converted to {temp:.1f} °C")
     elif temp_dec and pd.notna(temp):
-        warnings.append(f"Temp decimal error ({orig_temp:g}) corrected to {temp:.1f}°C")
+        warnings.append(f"Temperature decimal error ({orig_temp:g}) corrected to {temp:.1f} °C")
     elif pd.notna(orig_temp) and pd.isna(temp):
-        warnings.append(f"Implausible temp ({orig_temp:g}) treated as missing")
+        warnings.append(f"Implausible temperature ({orig_temp:g}) treated as not measured (missing)")
 
     if pd.notna(orig_spo2) and pd.isna(spo2):
-        warnings.append(f"Invalid SpO2 ({orig_spo2:g}%) treated as missing")
+        warnings.append(f"SpO2 {orig_spo2:g}% outside 50–100% treated as not measured (missing)")
 
     return warnings
 

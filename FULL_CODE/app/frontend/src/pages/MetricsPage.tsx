@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
+import { ShieldAlert } from "lucide-react";
 import { api, type MetricsPayload } from "../api/client";
+import { LevelBadge } from "../components/LevelBadge";
+
+const ESCALATION_RULES = [
+  { id: "RULE_L1_SPO2_CRITICAL", level: 1, rule: "SpO2 < 85% (any age) → Level 1 Emergency/Casualty" },
+  { id: "RULE_L1_SBP_SHOCK", level: 1, rule: "Age ≥ 10y with SBP < 80 mmHg → Level 1 Shock" },
+  { id: "RULE_L1_PALS_HYPOTENSION", level: 1, rule: "Child < 10y with SBP < PALS limit (60 / 70 / 70 + 2×age) → Level 1" },
+  { id: "RULE_L1_CHILD_BRADYCARDIA", level: 1, rule: "Child < 8y with pulse < 60/min → Level 1" },
+  { id: "RULE_L2_SPO2_DANGER", level: 2, rule: "SpO2 85–91% → Level 2 Emergent" },
+  { id: "RULE_L2_INFANT_FEVER", level: 2, rule: "Infant < 3 months with temp ≥ 38.0 °C → Level 2 + RF_HIGH_FEVER_INFANT" },
+  { id: "RULE_L2_PREGNANCY_SEVERE_BP", level: 2, rule: "Pregnant with BP ≥ 160/110 mmHg → Level 2" },
+  { id: "RULE_L2_RED_FLAG_FLOOR", level: 2, rule: "Any detected red flag (cardiac, stroke, sepsis, snakebite, etc.) → ≤ Level 2 Emergency/Casualty" },
+];
 
 export function MetricsPage() {
   const [data, setData] = useState<MetricsPayload | null>(null);
@@ -43,14 +56,19 @@ export function MetricsPage() {
       sub: `${vm.n_true_emergencies - vm.n_missed_emergencies}/${vm.n_true_emergencies} caught`,
     },
     {
-      label: "Normalised Safety",
-      val: vm.normalised_safety_score.toFixed(4),
-      sub: base ? `Baseline: ${base.normalised_safety_score.toFixed(4)}` : "",
+      label: "Missed Emergencies",
+      val: `${vm.n_missed_emergencies} / ${vm.n_true_emergencies}`,
+      sub: `${(100 - vm.emergency_recall * 100).toFixed(2)}% miss rate (20× cost)`,
     },
     {
       label: "Primary Score",
       val: vm.primary_score.toFixed(4),
       sub: base ? `Baseline: ${base.primary_score.toFixed(4)}` : "",
+    },
+    {
+      label: "Normalised Safety",
+      val: vm.normalised_safety_score.toFixed(4),
+      sub: base ? `Baseline: ${base.normalised_safety_score.toFixed(4)}` : "",
     },
     {
       label: "Department Accuracy",
@@ -61,11 +79,6 @@ export function MetricsPage() {
       label: "Red-Flag Micro-F1",
       val: vm.red_flag_micro_f1.toFixed(4),
       sub: `P ${vm.red_flag_precision.toFixed(2)} / R ${vm.red_flag_recall.toFixed(2)}`,
-    },
-    {
-      label: "Median Latency",
-      val: `${vm.single_patient_inference_ms} ms`,
-      sub: "Single-visit SLA < 200 ms",
     },
   ];
 
@@ -302,6 +315,43 @@ export function MetricsPage() {
                   Simulation summary unavailable.
                 </p>
               )}
+            </div>
+          </section>
+
+          {/* Mandatory Post-ML Escalation Rules */}
+          <section className="col-span-12">
+            <div className="tg-card p-6 flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />
+                  <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
+                    Mandatory Post-ML Escalation Rules (Primer §3 &amp; §8)
+                  </h2>
+                </div>
+                <span className="type-14" style={{ color: "var(--muted)" }}>
+                  Runs after ML · Escalates only, never downgrades · Uninformative + ≤1 vital → ABSTAIN
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {ESCALATION_RULES.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border p-3.5 flex items-start justify-between gap-3"
+                    style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                  >
+                    <div className="space-y-1">
+                      <div className="text-xs font-mono font-semibold" style={{ color: "var(--accent)" }}>
+                        {item.id}
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--ink)" }}>
+                        {item.rule}
+                      </div>
+                    </div>
+                    <LevelBadge level={item.level} size="sm" />
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         </div>

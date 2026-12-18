@@ -61,6 +61,7 @@ def test_dirty_vitals_cleaning():
     assert cleaned.loc[0, "temp_was_f_converted"] == 1
     assert cleaned.loc[0, "n_usable_vitals"] == 1
     assert any("BP=0" in w for w in cleaned.loc[0, "data_quality_warnings"])
+    assert any("Temperature 101.3 looks like °F, converted to 38.5 °C" in w for w in cleaned.loc[0, "data_quality_warnings"])
 
     # Row 1: Swapped BP (80/130 -> 130/80), temp 372 -> 37.2
     assert cleaned.loc[1, "sbp"] == 130.0

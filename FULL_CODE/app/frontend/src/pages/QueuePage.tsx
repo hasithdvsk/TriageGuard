@@ -154,7 +154,7 @@ export function QueuePage() {
                 </span>
               </div>
               <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-                Persistent SQLite priority order vs FCFS · Department filtering · Doctor bay assignment · Vitals re-triage.
+                Side-by-side: First-Come, First-Served vs TriageGuard Priority Order · SQLite persisted · Doctor bays &amp; vitals re-triage.
               </p>
             </div>
 
@@ -198,7 +198,7 @@ export function QueuePage() {
             <div className="tg-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                  Priority Order
+                  TriageGuard Priority Queue
                 </h2>
                 <span className="tg-badge" style={{ backgroundColor: "var(--bg)", color: "var(--accent)", border: "1px solid var(--line)" }}>
                   {priorityQueue.length} waiting
@@ -315,7 +315,7 @@ export function QueuePage() {
             <div className="tg-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                  Traditional FCFS
+                  First-Come, First-Served (FCFS)
                 </h2>
                 <span className="tg-badge" style={{ backgroundColor: "var(--bg)", color: "var(--muted)", border: "1px solid var(--line)" }}>
                   Arrival token order

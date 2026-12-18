@@ -135,12 +135,22 @@ class TriageEngine:
         self._rf_w_t = np.vstack(rf_weights).T if rf_weights else None
         self._rf_b = np.array(rf_biases, dtype=float) if rf_biases else None
 
-        # Precompute linear feature names for fast word/vital explainability
+        # Precompute linear feature names & fast numpy weights for low-latency single-visit inference
         word_names = [f"word: {w}" for w in self.tfidf_word.get_feature_names_out()]
         char_names = [f"char: {c}" for c in self.tfidf_char.get_feature_names_out()]
         tab_names = [f"vital: {t}" for t in self.tab_cols]
         self._lin_feature_names = word_names + char_names + tab_names
         self._emerg_coef = self.lr_emerg.coef_[0] if hasattr(self.lr_emerg, "coef_") else None
+        self._imp_stats = getattr(self.tab_imputer, "statistics_", None)
+        self._scale_mean = getattr(self.tab_scaler, "mean_", None)
+        self._scale_std = getattr(self.tab_scaler, "scale_", None)
+        self._svd_comp_t = self.svd.components_.T if hasattr(self.svd, "components_") else None
+        self._lr_lvl_wt = self.lr_level.coef_.T if hasattr(self.lr_level, "coef_") else None
+        self._lr_lvl_b = self.lr_level.intercept_ if hasattr(self.lr_level, "intercept_") else None
+        self._lr_em_w = self.lr_emerg.coef_[0] if hasattr(self.lr_emerg, "coef_") else None
+        self._lr_em_b = float(self.lr_emerg.intercept_[0]) if hasattr(self.lr_emerg, "intercept_") else 0.0
+        self._lr_dept_wt = self.lr_dept.coef_.T if hasattr(self.lr_dept, "coef_") else None
+        self._lr_dept_b = self.lr_dept.intercept_ if hasattr(self.lr_dept, "intercept_") else None
 
     @classmethod
     def load(cls, path=None) -> "TriageEngine":
@@ -173,12 +183,32 @@ class TriageEngine:
         Xc = self.tfidf_char.transform(text_char)
         X_text = hstack([Xw, Xc]).tocsr()
 
-        X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab))
+        if self._imp_stats is not None and self._scale_mean is not None and self._scale_std is not None:
+            raw_tab = X_tab.to_numpy(dtype=float, copy=True)
+            nan_mask = np.isnan(raw_tab)
+            if nan_mask.any():
+                raw_tab[nan_mask] = np.take(self._imp_stats, np.where(nan_mask)[1])
+            X_tab_scaled = (raw_tab - self._scale_mean) / self._scale_std
+        else:
+            X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab))
+
         X_lin = hstack([X_text, X_tab_scaled]).tocsr()
 
-        p_lr_lvl = self.lr_level.predict_proba(X_lin)
-        p_lr_em = self.lr_emerg.predict_proba(X_lin)[:, 1:2]
-        svd_feats = self.svd.transform(X_text)
+        if self._lr_lvl_wt is not None and self._lr_lvl_b is not None:
+            lvl_logits = np.asarray(X_lin @ self._lr_lvl_wt) + self._lr_lvl_b
+            lvl_logits -= lvl_logits.max(axis=1, keepdims=True)
+            lvl_exp = np.exp(lvl_logits)
+            p_lr_lvl = lvl_exp / lvl_exp.sum(axis=1, keepdims=True)
+        else:
+            p_lr_lvl = self.lr_level.predict_proba(X_lin)
+
+        if self._lr_em_w is not None:
+            em_logits = np.asarray(X_lin @ self._lr_em_w).reshape(-1, 1) + self._lr_em_b
+            p_lr_em = 1.0 / (1.0 + np.exp(-np.clip(em_logits, -30.0, 30.0)))
+        else:
+            p_lr_em = self.lr_emerg.predict_proba(X_lin)[:, 1:2]
+
+        svd_feats = np.asarray(X_text @ self._svd_comp_t) if self._svd_comp_t is not None else self.svd.transform(X_text)
 
         rf_probs = np.zeros((len(df), len(RED_FLAG_CODES)), dtype=float)
         if self._rf_w_t is not None and self._rf_b is not None:
@@ -239,8 +269,12 @@ class TriageEngine:
 
         # Department probabilities
         dept_classes = list(self.lr_dept.classes_)
-        dept_probs = self.lr_dept.predict_proba(X_lin)
-        dept_best_idx = np.argmax(dept_probs, axis=1)
+        if self._lr_dept_wt is not None and self._lr_dept_b is not None:
+            dept_logits = np.asarray(X_lin @ self._lr_dept_wt) + self._lr_dept_b
+            dept_best_idx = np.argmax(dept_logits, axis=1)
+        else:
+            dept_probs = self.lr_dept.predict_proba(X_lin)
+            dept_best_idx = np.argmax(dept_probs, axis=1)
 
         rows = []
         details = []
