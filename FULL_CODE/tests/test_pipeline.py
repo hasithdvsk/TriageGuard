@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from FULL_CODE.src.config import MODELS_DIR, SUBMISSION_PATH
+import pytest
+
+from FULL_CODE.src.config import DATA_DIR, MODELS_DIR, SUBMISSION_PATH
 from FULL_CODE.src.predict import TriageEngine
 from FULL_CODE.src.text_norm import normalize_conditions_and_meds, normalize_text
 from FULL_CODE.src.validator import validate_submission
@@ -53,7 +55,10 @@ def test_single_patient_inference_latency_and_behavior():
 
 
 def test_submission_file_valid():
-    if SUBMISSION_PATH.exists():
-        res = validate_submission(SUBMISSION_PATH)
-        assert res["valid"] is True
-        assert res["rows"] == 8872
+    test_intake = DATA_DIR / "intake_test.csv"
+    if not SUBMISSION_PATH.exists() or not test_intake.exists():
+        pytest.skip("Submission or test intake data not available")
+
+    res = validate_submission(SUBMISSION_PATH, test_intake)
+    assert res["valid"] is True
+    assert res["rows"] == 8872
