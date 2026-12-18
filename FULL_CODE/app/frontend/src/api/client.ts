@@ -65,6 +65,31 @@ export interface TriageResult {
   token_no?: number;
 }
 
+export interface ConcurrentDispatchItem extends TriageResult {
+  submission_slot: number;
+  slot_label: string;
+  dispatch_rank: number;
+  assigned_bay: string;
+  queued_overflow: boolean;
+  priority_score: number;
+  tie_break_reason: string;
+  age_years: number;
+  sex: string;
+  arrival_mode: string;
+  chief_complaint: string;
+}
+
+export interface ConcurrentTriageResponse {
+  concurrent_timestamp: string;
+  total_received: number;
+  bays_available: string[];
+  overflow_count: number;
+  reordered: boolean;
+  resolution_summary: string;
+  dispatches: ConcurrentDispatchItem[];
+  disclaimer: string;
+}
+
 export interface QueueItem extends TriageResult {
   token_no: number;
   arrival_ts: string;
@@ -277,6 +302,16 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ visits, add_to_queue: addToQueue }),
+    }),
+  triageConcurrent: (
+    visits: IntakePayload[],
+    availableBays: Array<"Casualty Bay" | "Doctor 1" | "Doctor 2">,
+    addToQueue = true
+  ) =>
+    fetchJson<ConcurrentTriageResponse>("/triage/concurrent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visits, available_bays: availableBays, add_to_queue: addToQueue }),
     }),
   queue: (mode: "priority" | "fcfs", department?: string) => {
     const params = new URLSearchParams({ mode });

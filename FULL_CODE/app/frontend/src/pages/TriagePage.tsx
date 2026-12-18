@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   Flag,
   HelpCircle,
+  Layers,
   Lock,
   Mic,
   MicOff,
@@ -18,6 +19,7 @@ import {
   Upload,
 } from "lucide-react";
 import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
+import { ConcurrentIntakeSector } from "../components/ConcurrentIntakeSector";
 import { LevelBadge } from "../components/LevelBadge";
 import { animateRevealElement, buildDashboardTimeline } from "../animations/timelines";
 import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
@@ -114,7 +116,7 @@ function parseBatchCsv(csvText: string): IntakePayload[] {
 
 export function TriagePage() {
   const location = useLocation();
-  const [mode, setMode] = useState<"single" | "batch">("single");
+  const [mode, setMode] = useState<"single" | "concurrent" | "batch">("single");
   const [form, setForm] = useState<IntakePayload>(INITIAL_FORM);
   const [presets, setPresets] = useState<SamplePreset[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
@@ -431,6 +433,19 @@ export function TriagePage() {
               </button>
               <button
                 type="button"
+                onClick={() => setMode("concurrent")}
+                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: mode === "concurrent" ? "var(--accent)" : "var(--surface)",
+                  color: mode === "concurrent" ? "var(--accent-ink)" : "var(--ink)",
+                  borderColor: mode === "concurrent" ? "var(--accent)" : "var(--line)",
+                }}
+              >
+                <Layers size={14} aria-hidden="true" />
+                <span>3-Way Simultaneous</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setMode("batch")}
                 className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
                 style={{
@@ -445,7 +460,9 @@ export function TriagePage() {
             </div>
           </div>
 
-          {mode === "batch" ? (
+          {mode === "concurrent" ? (
+            <ConcurrentIntakeSector />
+          ) : mode === "batch" ? (
             <section data-dash-card className="col-span-12 flex flex-col gap-6">
               <div className="tg-card p-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">

@@ -20,6 +20,14 @@ def test_core_service_logic_without_web_framework():
     ordered = sorted(items, key=priority_sort_key)
     assert [i["visit_id"] for i in ordered] == ["V1", "V2", "V3"]
 
+    # Same-level tie-breaking prefers rule escalation, higher P(Emergency), and ambulance/vulnerability
+    same_lvl = [
+        {"visit_id": "T1", "triage_level": 2, "token_no": 1, "emergency_probability": 0.62, "was_escalated_by_rule": False},
+        {"visit_id": "T2", "triage_level": 2, "token_no": 2, "emergency_probability": 0.91, "was_escalated_by_rule": True, "arrival_mode": "ambulance-referred"},
+        {"visit_id": "T3", "triage_level": 2, "token_no": 3, "emergency_probability": 0.78, "was_escalated_by_rule": False},
+    ]
+    assert [i["visit_id"] for i in sorted(same_lvl, key=priority_sort_key)] == ["T2", "T3", "T1"]
+
     evidence = extract_red_flag_evidence("RF_HIGH_FEVER_INFANT", "bachchi garam hai", {"temp_c": 38.6})
     assert "38.6" in evidence
 
@@ -149,6 +157,26 @@ def test_api_endpoints_auth_persistence_and_voice_assistant():
         })
         assert batch.status_code == 200
         assert batch.json()["count"] == 2
+
+        # 3-way simultaneous arrival resolver (orders critical ahead of walk-in & handles bay bottleneck)
+        concurrent = client.post("/triage/concurrent", json={
+            "visits": [
+                {"age_years": 26, "sex": "M", "arrival_mode": "walk-in", "spo2_pct": 99, "pulse_bpm": 80, "bp_systolic": 120, "bp_diastolic": 80, "temp_c": 36.8, "chief_complaint": "mild finger cut"},
+                {"age_years": 65, "sex": "M", "arrival_mode": "brought by family", "spo2_pct": 95, "pulse_bpm": 110, "bp_systolic": 98, "bp_diastolic": 62, "temp_c": 36.7, "chief_complaint": "chest pressure and sweating"},
+                {"age_years": 48, "sex": "F", "arrival_mode": "ambulance-referred", "spo2_pct": 81, "pulse_bpm": 136, "bp_systolic": 78, "bp_diastolic": 50, "temp_c": 36.4, "chief_complaint": "severe respiratory distress gasping"},
+            ],
+            "available_bays": ["Doctor 1"],
+            "add_to_queue": False,
+        })
+        assert concurrent.status_code == 200
+        cj = concurrent.json()
+        assert cj["total_received"] == 3
+        assert cj["overflow_count"] == 2
+        assert cj["reordered"] is True
+        assert cj["dispatches"][0]["submission_slot"] == 3
+        assert cj["dispatches"][0]["assigned_bay"] == "Doctor 1"
+        assert cj["dispatches"][1]["queued_overflow"] is True
+        assert len(cj["dispatches"][0]["tie_break_reason"]) > 5
 
         # Input validation & CORS security
         assert client.post("/triage", json={"age_years": 30, "sex": "INVALID"}).status_code == 422

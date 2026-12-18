@@ -34,6 +34,18 @@ class BatchRequest(BaseModel):
     add_to_queue: bool = False
 
 
+class ConcurrentIntakeRequest(BaseModel):
+    """Simultaneous multi-patient intake resolution (e.g., 3 arrivals at once)."""
+
+    visits: list[IntakeVisit] = Field(..., min_length=2, max_length=10)
+    available_bays: list[Literal["Casualty Bay", "Doctor 1", "Doctor 2"]] = Field(
+        default_factory=lambda: ["Casualty Bay", "Doctor 1", "Doctor 2"],
+        min_length=1,
+        max_length=5,
+    )
+    add_to_queue: bool = True
+
+
 class RetriageRequest(BaseModel):
     """Updated vitals or complaint for re-triaging a waiting OPD patient."""
 

@@ -17,7 +17,7 @@ from FULL_CODE.src.queue_sim import run_and_save_simulation
 from FULL_CODE.src.text_norm import LEXICON_PATTERNS, normalize_text
 
 from .db import TriageRepository
-from .schemas import IntakeVisit, OverrideRequest, RetriageRequest
+from .schemas import ConcurrentIntakeRequest, IntakeVisit, OverrideRequest, RetriageRequest
 
 _RF_TO_LEX: dict[str, list[str]] = {
     "RF_CHEST_PAIN_CARDIAC": ["lex_chest_cardiac"],
@@ -200,11 +200,47 @@ def to_engine_record(visit: IntakeVisit) -> dict[str, Any]:
     }
 
 
-def priority_sort_key(item: dict[str, Any]) -> tuple[int, int]:
-    """Order Level 1 first, then Level 2 / ABSTAIN, then Levels 3..5 by arrival token."""
+def _vulnerability_points(item: dict[str, Any]) -> int:
+    """Clinical vulnerability tie-breaker for simultaneous same-level arrivals."""
+    points = len(item.get("red_flags") or [])
+    age_years = item.get("age_years")
+    age_months = item.get("age_months")
+    if (age_months is not None and float(age_months) < 12.0) or (age_years is not None and float(age_years) >= 65):
+        points += 1
+    if str(item.get("pregnant") or "").upper() == "Y":
+        points += 1
+    if str(item.get("arrival_mode") or "") == "ambulance-referred":
+        points += 1
+    return points
+
+
+def priority_sort_key(item: dict[str, Any]) -> tuple[int, int, float, int, int]:
+    """Order Level 1 -> Level 2/ABSTAIN -> Levels 3..5, breaking same-level ties clinically."""
     lvl = str(item["triage_level"]).upper()
     rank = 1 if lvl == "1" else (2 if lvl in {"2", "ABSTAIN"} else int(lvl))
-    return (rank, item.get("token_no", 999999))
+    rule_priority = 0 if item.get("was_escalated_by_rule") else 1
+    p_emerg = round(float(item.get("emergency_probability") or 0.0), 4)
+    vuln_pts = _vulnerability_points(item)
+    return (rank, rule_priority, -p_emerg, -vuln_pts, int(item.get("token_no", 999999)))
+
+
+def build_tie_break_reason(item: dict[str, Any]) -> str:
+    """Summarize the clinical tie-breaker justifying dispatch order."""
+    lvl = str(item.get("triage_level", "")).upper()
+    parts: list[str] = []
+    if lvl == "ABSTAIN":
+        parts.append("ABSTAIN requires immediate visual check by Duty Nurse")
+    elif item.get("was_escalated_by_rule"):
+        rules = item.get("fired_rules") or []
+        parts.append(rules[0].get("reason", "Escalated by safety rule") if rules else "Escalated by safety rule")
+    p_emerg = float(item.get("emergency_probability") or 0.0)
+    parts.append(f"P(Emergency) {round(p_emerg * 100)}%")
+    rfs = item.get("red_flags") or []
+    if rfs:
+        parts.append(f"{len(rfs)} red flag(s)")
+    if str(item.get("arrival_mode") or "") == "ambulance-referred":
+        parts.append("ambulance referral")
+    return " · ".join(parts)
 
 
 def attach_sla_status(item: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
@@ -330,18 +366,121 @@ class TriageService:
             })
         self._notify_queue_changed()
 
-    def _enqueue_record(self, rec: dict[str, Any], res: dict[str, Any]) -> int:
+    def _enqueue_record(
+        self,
+        rec: dict[str, Any],
+        res: dict[str, Any],
+        assigned_doctor: str = "",
+    ) -> int:
         token_no = self.repo.next_token()
         self.repo.upsert_visit({
             **res,
             **rec,
             "token_no": token_no,
-            "assigned_doctor": "",
+            "assigned_doctor": assigned_doctor,
             "overridden": False,
             "override_info": None,
             "status": "waiting",
         })
         return token_no
+
+    def assess_concurrent_arrivals(
+        self,
+        visits: list[IntakeVisit],
+        available_bays: list[str],
+        add_to_queue: bool = True,
+    ) -> dict[str, Any]:
+        """Resolve multiple simultaneous intakes (e.g. 3 arrivals at once) by clinical acuity & bay capacity."""
+        engine = self.get_engine()
+        concurrent_ts = datetime.now().isoformat(timespec="seconds")
+        recs = [to_engine_record(v) for v in visits]
+        for rec in recs:
+            rec["arrival_ts"] = concurrent_ts
+
+        df = pd.DataFrame(recs)
+        _, details = engine.predict_batch(df, return_details=True)
+
+        candidates: list[dict[str, Any]] = []
+        for idx, (det, rec) in enumerate(zip(details, recs), start=1):
+            enrich_triage_detail(det, rec["chief_complaint"])
+            det["disclaimer"] = DISCLAIMER
+            combined = {
+                **rec,
+                **det,
+                "submission_slot": idx,
+                "slot_label": f"Submission #{idx}",
+                "tie_break_reason": build_tie_break_reason({**rec, **det}),
+            }
+            candidates.append(combined)
+
+        ranked = sorted(candidates, key=priority_sort_key)
+
+        open_bays = list(dict.fromkeys(available_bays))
+        casualty_open = "Casualty Bay" in open_bays
+
+        # Reserve Casualty Bay for Level 1 first if present, then allocate remaining bays in priority order.
+        allocated_bays: dict[str, str] = {}
+        if casualty_open:
+            l1_first = next((c for c in ranked if str(c["triage_level"]) == "1"), None)
+            if l1_first is not None:
+                allocated_bays[l1_first["visit_id"]] = "Casualty Bay"
+                open_bays.remove("Casualty Bay")
+
+        for item in ranked:
+            vid = item["visit_id"]
+            if vid in allocated_bays:
+                continue
+            if open_bays:
+                allocated_bays[vid] = open_bays.pop(0)
+
+        dispatches: list[dict[str, Any]] = []
+        overflow_count = 0
+        for rank_idx, item in enumerate(ranked, start=1):
+            vid = item["visit_id"]
+            bay = allocated_bays.get(vid, "")
+            queued_overflow = not bool(bay)
+            if queued_overflow:
+                overflow_count += 1
+            if add_to_queue:
+                rec_match = next(r for r in recs if r["visit_id"] == vid)
+                det_match = next(d for d in details if d["visit_id"] == vid)
+                item["token_no"] = self._enqueue_record(rec_match, det_match, assigned_doctor=bay)
+            dispatches.append({
+                **item,
+                "dispatch_rank": rank_idx,
+                "assigned_bay": bay or "Priority Waiting Queue (Next Open Bay)",
+                "queued_overflow": queued_overflow,
+                "priority_score": round(
+                    (6 - (1 if str(item["triage_level"]) == "1" else (2 if str(item["triage_level"]) == "ABSTAIN" else int(item["triage_level"])))) * 100
+                    + float(item.get("emergency_probability") or 0.0) * 50
+                    + _vulnerability_points(item) * 5
+                    + (10 if item.get("was_escalated_by_rule") else 0),
+                    1,
+                ),
+            })
+
+        if add_to_queue:
+            self._notify_queue_changed()
+
+        reordered = any(d["dispatch_rank"] != d["submission_slot"] for d in dispatches)
+        bays_str = ", ".join(available_bays)
+        summary = (
+            f"Resolved {len(dispatches)} simultaneous intakes arriving at {concurrent_ts} across {len(available_bays)} bay(s) ({bays_str}). "
+            + ("Clinical tie-breaker reordered queue ahead of arrival sequence." if reordered else "Arrival order aligned with clinical priority.")
+        )
+        if overflow_count > 0:
+            summary += f" {overflow_count} patient(s) staged in Immediate Priority Overflow awaiting next open doctor."
+
+        return {
+            "concurrent_timestamp": concurrent_ts,
+            "total_received": len(dispatches),
+            "bays_available": available_bays,
+            "overflow_count": overflow_count,
+            "reordered": reordered,
+            "resolution_summary": summary,
+            "dispatches": dispatches,
+            "disclaimer": DISCLAIMER,
+        }
 
     def assess_visit(self, visit: IntakeVisit) -> dict[str, Any]:
         engine = self.get_engine()
