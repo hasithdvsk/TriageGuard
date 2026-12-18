@@ -22,7 +22,7 @@ services:
       - key: TRIAGEGUARD_DB_PATH
         value: /tmp/triageguard.db
       - key: TRIAGEGUARD_CORS_ORIGINS
-        value: https://triageguard1.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173
+        value: https://triageguard1.vercel.app,https://triage-guard-seven.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173
       - key: TRIAGEGUARD_LLM_PROVIDER
         value: auto
       - key: GROQ_API_KEY

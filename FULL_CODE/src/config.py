@@ -47,7 +47,7 @@ SESSION_SECRET = os.getenv("TRIAGEGUARD_SESSION_SECRET", "triageguard-local-dev-
 
 _raw_cors = os.getenv(
     "TRIAGEGUARD_CORS_ORIGINS",
-    "https://triageguard1.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173",
+    "https://triageguard1.vercel.app,https://triage-guard-seven.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173",
 )
 CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
 
