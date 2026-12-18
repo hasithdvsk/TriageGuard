@@ -5,33 +5,34 @@ export function SceneProblem() {
     <section
       id="scene-2"
       data-scene="1"
-      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t"
+      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-20 border-t"
       style={{ borderColor: "var(--line)" }}
     >
       <div className="tg-container">
-        <div className="tg-grid">
-          <div className="col-span-12 lg:col-span-9 flex flex-col gap-6">
-            <span className="type-14 font-medium uppercase tracking-wider" style={{ color: "var(--muted)" }}>
-              02 · The Bottleneck
+        <div className="tg-grid gap-y-10">
+          <div className="col-span-12 lg:col-span-8 flex flex-col gap-5">
+            <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
+              02 · The Outpatient Bottleneck
             </span>
             <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
-              800 walk-ins a day. Two doctors. First-come, first-served.
+              800 walk-ins a day. Two doctors. First-come, first-served fails silent emergencies.
             </h2>
-            <p className="type-18 max-w-xl" style={{ color: "var(--muted)" }}>
-              In a crowded outpatient queue, a patient with silent chest pain waits behind dozens of routine colds and refills.
+            <p className="type-18 max-w-2xl m-0" style={{ color: "var(--muted)" }}>
+              Under paper token counters, a diabetic patient reporting “gas and sweating” waits behind two dozen routine refills and mild colds.
             </p>
           </div>
 
-          <div className="col-span-12 pt-8">
-            <div className="tg-card p-8">
+          {/* Two-Lane Wait Time Comparison */}
+          <div className="col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2 border-t" style={{ borderColor: "var(--line)" }}>
+            <div className="lg:col-span-8 pt-6 flex flex-col gap-5">
               <div className="flex flex-wrap items-center gap-3" aria-label="FCFS queue visualization">
                 {GREY_DOTS.map((dot) => (
                   <span
                     key={dot}
                     data-problem-dot
-                    className="block h-5 w-5 rounded-full border"
+                    className="block h-4 w-4 rounded-full border"
                     style={{
-                      backgroundColor: "var(--line)",
+                      backgroundColor: "var(--surface)",
                       borderColor: "var(--muted)",
                     }}
                     title="Routine visit"
@@ -39,21 +40,41 @@ export function SceneProblem() {
                 ))}
                 <span
                   data-problem-dot
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full"
-                  style={{ backgroundColor: "var(--l1)" }}
+                  className="inline-flex h-5 w-5 rounded-full"
+                  style={{ backgroundColor: "var(--l1)", boxShadow: "0 0 12px rgba(244, 107, 104, 0.65)" }}
                   title="Chest pain emergency waiting last"
                 />
               </div>
+
               <div
                 data-problem-caption
-                className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t pt-4 type-14"
+                className="flex flex-wrap items-center justify-between gap-4 border-t pt-4 text-xs font-mono"
                 style={{ borderColor: "var(--line)", color: "var(--muted)" }}
               >
-                <span>Routine OPD visits (Token #1 – #24)</span>
-                <span className="font-semibold" style={{ color: "var(--l1)" }}>
-                  Token #25 · Acute chest pain waiting at back
+                <span>Routine OPD tokens (#1 – #24 · Colds, refills, mild fever)</span>
+                <span className="font-semibold" style={{ color: "#F46B68" }}>
+                  Token #25 · Silent chest pain stuck at rear
                 </span>
               </div>
+            </div>
+
+            <div className="lg:col-span-4 pt-6 lg:border-l lg:pl-8 flex flex-col justify-between gap-4" style={{ borderColor: "var(--line)" }}>
+              <div className="space-y-1">
+                <div className="text-xs uppercase tracking-wider" style={{ color: "var(--muted)" }}>
+                  Simulated 2-Doctor OPD Delay
+                </div>
+                <div className="flex items-baseline gap-3">
+                  <span className="type-32 font-heading" style={{ color: "#F46B68" }}>35.0 min</span>
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>FCFS average</span>
+                </div>
+                <div className="flex items-baseline gap-3">
+                  <span className="type-32 font-heading" style={{ color: "#A5B881" }}>0.34 min</span>
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>TriageGuard priority</span>
+                </div>
+              </div>
+              <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
+                Re-simulated across 7 days of real clinic consultation durations in <span className="font-mono">arrival_log.csv</span>.
+              </p>
             </div>
           </div>
         </div>
