@@ -105,7 +105,7 @@ def cost_optimal_actions(
 class TriageEngine:
     """Loaded inference engine supporting fast single-visit and batch triage."""
 
-    def __init__(self, bundle: dict[str, Any]):
+    def __init__(self, bundle: dict[str, Any]) -> None:
         self.bundle = bundle
         self.tab_cols: list[str] = bundle["tab_cols"]
         self.tfidf_word = bundle["tfidf_word"]
@@ -213,7 +213,9 @@ class TriageEngine:
         })
         return engine
 
-    def _transform_meta(self, df: pd.DataFrame):
+    def _transform_meta(
+        self, df: pd.DataFrame
+    ) -> tuple[pd.DataFrame, pd.DataFrame, Any, Any, np.ndarray, np.ndarray, np.ndarray]:
         X_tab, meta_df, text_main, text_char = build_features(df)
         raw_tab = np.column_stack([X_tab[c].to_numpy(dtype=float) for c in self.tab_cols])
 

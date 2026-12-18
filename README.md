@@ -157,10 +157,10 @@ Open **http://localhost:8000** (or **http://127.0.0.1:8000**) in your browser.
 
 > **Standalone Mode (without `data/` or `models/triage_bundle.joblib`):** If the H1 dataset and trained bundle are not present locally, `TriageService` automatically activates `RuleFallbackEngine` (vital cleaning + multilingual lexicon + Primer §3 & §8 rules + `ABSTAIN`), seeds the OPD queue from representative clinical presets, and displays the documented Week 4 temporal holdout benchmark on `/metrics`. Placing `data/` and running `python -u -m src.train` upgrades `/triage` to the full calibrated ML + rules hybrid and populates live calibration/confusion-matrix plots.
 
-### 7. Clean Submission Packaging (`ZE26H04_H1.zip`)
+### 7. Clean Submission Packaging (`ZE26H04_HC01.zip`)
 After committing all tracked changes (ensuring `.env`, `data/`, `models/`, `*.db`, `.venv/`, `node_modules/`, and `dist/` remain untracked via `.gitignore`):
 ```bash
-git archive --format=zip --prefix=ZE26H04_H1/ HEAD -o ZE26H04_H1.zip
+git archive --format=zip --prefix=ZE26H04_HC01/ HEAD -o ZE26H04_HC01.zip
 ```
 
 ---

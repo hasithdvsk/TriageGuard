@@ -98,7 +98,7 @@ def _fit_pipeline(
     visit_ids: np.ndarray,
     tune_decision: bool = True,
     fixed_params: dict | None = None,
-):
+) -> dict[str, Any]:
     """Fit full stacked pipeline with 5-fold OOF for zero-leakage calibration."""
     n = len(X_tab)
     tab_cols = list(X_tab.columns)

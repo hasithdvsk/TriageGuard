@@ -64,11 +64,8 @@ def _clean_single_row_warnings(
     return warnings
 
 
-def clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
-    """Clean vitals and demographics while preserving quality flags and warnings."""
-    out = pd.DataFrame(index=df.index)
-
-    # Age & demographics
+def _populate_demographics(df: pd.DataFrame, out: pd.DataFrame) -> None:
+    """Extract normalized age buckets, sex, pregnancy flag, and arrival mode."""
     age = parse_age_years(df)
     out["age_exact_years"] = age
     out["age_months_clean"] = pd.to_numeric(df.get("age_months", np.nan), errors="coerce")
@@ -80,51 +77,81 @@ def clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     sex = df.get("sex", pd.Series("", index=df.index)).fillna("").astype(str).str.strip().str.upper()
     out["sex_clean"] = sex
     preg = df.get("pregnant", pd.Series("", index=df.index)).fillna("").astype(str).str.strip()
-    out["pregnant_clean"] = np.where(preg.str.upper() == "Y", "Y", np.where(preg.str.upper() == "N", "N", np.where(preg.str.lower() == "unknown", "unknown", "")))
-    out["arrival_mode_clean"] = df.get("arrival_mode", pd.Series("walk-in", index=df.index)).fillna("walk-in").astype(str).str.strip().str.lower()
+    out["pregnant_clean"] = np.where(
+        preg.str.upper() == "Y",
+        "Y",
+        np.where(preg.str.upper() == "N", "N", np.where(preg.str.lower() == "unknown", "unknown", "")),
+    )
+    out["arrival_mode_clean"] = (
+        df.get("arrival_mode", pd.Series("walk-in", index=df.index))
+        .fillna("walk-in")
+        .astype(str)
+        .str.strip()
+        .str.lower()
+    )
 
-    # Raw numeric vitals
+
+def _clean_blood_pressure(
+    raw_sbp: pd.Series, raw_dbp: pd.Series, index: pd.Index
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
+    """Recover swapped BP, treat BP<=0 as missing, and enforce physiological bounds."""
+    bp_was_missing = (raw_sbp.isna() | raw_dbp.isna()).astype(int)
+    bp_was_zero = ((raw_sbp == 0) | (raw_dbp == 0)).astype(int)
+    s = raw_sbp.where(raw_sbp > 0, np.nan)
+    d = raw_dbp.where(raw_dbp > 0, np.nan)
+    swap_mask = s.notna() & d.notna() & (s < d)
+    s_fixed = pd.Series(np.where(swap_mask, d, s), index=index, dtype=float)
+    d_fixed = pd.Series(np.where(swap_mask, s, d), index=index, dtype=float)
+    s_valid = s_fixed.where((s_fixed >= 40.0) & (s_fixed <= 260.0))
+    d_valid = d_fixed.where((d_fixed >= 20.0) & (d_fixed <= 160.0))
+    pair_bad = s_valid.notna() & d_valid.notna() & ((s_valid - d_valid) < 10.0)
+    s_valid = s_valid.where(~pair_bad)
+    d_valid = d_valid.where(~pair_bad)
+    bp_was_invalid = (
+        (raw_sbp.notna() & (raw_sbp > 0) & s_valid.isna())
+        | (raw_dbp.notna() & (raw_dbp > 0) & d_valid.isna())
+    ).astype(int)
+    return s_valid, d_valid, bp_was_missing, bp_was_zero, swap_mask, bp_was_invalid
+
+
+def _clean_temperature(
+    raw_temp: pd.Series, index: pd.Index
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
+    """Convert Fahrenheit (86-113) and decimal-shifted temperatures (3.0-4.5, 300-450) to Celsius."""
+    temp_was_missing = raw_temp.isna().astype(int)
+    temp_f_mask = raw_temp.notna() & (raw_temp >= 86.0) & (raw_temp <= 113.0)
+    temp_dec_low = raw_temp.notna() & (raw_temp >= 3.0) & (raw_temp <= 4.5)
+    temp_dec_high = raw_temp.notna() & (raw_temp >= 300.0) & (raw_temp <= 450.0)
+    temp_conv = np.where(temp_f_mask, (raw_temp - 32.0) * 5.0 / 9.0, raw_temp.copy())
+    temp_conv = np.where(temp_dec_low, raw_temp * 10.0, temp_conv)
+    temp_conv = np.where(temp_dec_high, raw_temp / 10.0, temp_conv)
+    temp_series = pd.Series(temp_conv, index=index, dtype=float)
+    temp_valid = temp_series.where((temp_series >= 30.0) & (temp_series <= 45.0))
+    temp_was_invalid = (raw_temp.notna() & temp_valid.isna()).astype(int)
+    return temp_valid, temp_was_missing, temp_f_mask, temp_dec_low, temp_dec_high, temp_was_invalid
+
+
+def clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Clean vitals and demographics while preserving quality flags and warnings."""
+    out = pd.DataFrame(index=df.index)
+    _populate_demographics(df, out)
+
     raw_sbp = pd.to_numeric(df["bp_systolic"], errors="coerce").astype(float)
     raw_dbp = pd.to_numeric(df["bp_diastolic"], errors="coerce").astype(float)
     raw_hr = pd.to_numeric(df["pulse_bpm"], errors="coerce").astype(float)
     raw_temp = pd.to_numeric(df["temp_c"], errors="coerce").astype(float)
     raw_spo2 = pd.to_numeric(df["spo2_pct"], errors="coerce").astype(float)
 
-    # BP cleaning
-    bp_was_missing = (raw_sbp.isna() | raw_dbp.isna()).astype(int)
-    bp_was_zero = ((raw_sbp == 0) | (raw_dbp == 0)).astype(int)
-    s = raw_sbp.where(raw_sbp > 0, np.nan)
-    d = raw_dbp.where(raw_dbp > 0, np.nan)
-    swap_mask = s.notna() & d.notna() & (s < d)
-    s_fixed = pd.Series(np.where(swap_mask, d, s), index=df.index, dtype=float)
-    d_fixed = pd.Series(np.where(swap_mask, s, d), index=df.index, dtype=float)
-    s_valid = s_fixed.where((s_fixed >= 40.0) & (s_fixed <= 260.0))
-    d_valid = d_fixed.where((d_fixed >= 20.0) & (d_fixed <= 160.0))
-    # Require valid pair (or keep valid individual if within bounds, primer mentions BP pair 20-260)
-    pair_bad = s_valid.notna() & d_valid.notna() & ((s_valid - d_valid) < 10.0)
-    s_valid = s_valid.where(~pair_bad)
-    d_valid = d_valid.where(~pair_bad)
-    bp_was_invalid = ((raw_sbp.notna() & (raw_sbp > 0) & s_valid.isna()) | (raw_dbp.notna() & (raw_dbp > 0) & d_valid.isna())).astype(int)
-
-    # Pulse cleaning
+    s_valid, d_valid, bp_was_missing, bp_was_zero, swap_mask, bp_was_invalid = _clean_blood_pressure(
+        raw_sbp, raw_dbp, df.index
+    )
     hr_was_missing = raw_hr.isna().astype(int)
     hr_valid = raw_hr.where((raw_hr >= 25.0) & (raw_hr <= 250.0))
     hr_was_invalid = (raw_hr.notna() & hr_valid.isna()).astype(int)
 
-    # Temp cleaning: Fahrenheit [86, 113] and decimal-shift [3.0, 4.5] or [300, 450]
-    temp_was_missing = raw_temp.isna().astype(int)
-    temp_f_mask = raw_temp.notna() & (raw_temp >= 86.0) & (raw_temp <= 113.0)
-    temp_dec_low = raw_temp.notna() & (raw_temp >= 3.0) & (raw_temp <= 4.5)
-    temp_dec_high = raw_temp.notna() & (raw_temp >= 300.0) & (raw_temp <= 450.0)
-    temp_conv = raw_temp.copy()
-    temp_conv = np.where(temp_f_mask, (raw_temp - 32.0) * 5.0 / 9.0, temp_conv)
-    temp_conv = np.where(temp_dec_low, raw_temp * 10.0, temp_conv)
-    temp_conv = np.where(temp_dec_high, raw_temp / 10.0, temp_conv)
-    temp_series = pd.Series(temp_conv, index=df.index, dtype=float)
-    temp_valid = temp_series.where((temp_series >= 30.0) & (temp_series <= 45.0))
-    temp_was_invalid = (raw_temp.notna() & temp_valid.isna()).astype(int)
-
-    # SpO2 cleaning
+    temp_valid, temp_was_missing, temp_f_mask, temp_dec_low, temp_dec_high, temp_was_invalid = _clean_temperature(
+        raw_temp, df.index
+    )
     spo2_was_missing = raw_spo2.isna().astype(int)
     spo2_valid = raw_spo2.where((raw_spo2 >= 50.0) & (raw_spo2 <= 100.0))
     spo2_was_invalid = (raw_spo2.notna() & spo2_valid.isna()).astype(int)
@@ -170,9 +197,7 @@ def clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     # Build warnings list only when needed (vectorized fast path)
     warn_col: list[list[str]] = [[] for _ in range(len(df))]
-    needs_warn = np.where(out["was_any_corrected"].values == 1)[0]
-    for pos in needs_warn:
-        idx = df.index[pos]
+    for pos in np.where(out["was_any_corrected"].values == 1)[0]:
         warn_col[pos] = _clean_single_row_warnings(
             raw_sbp.iloc[pos],
             raw_dbp.iloc[pos],
