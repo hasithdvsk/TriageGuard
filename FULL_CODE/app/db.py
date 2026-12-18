@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -16,37 +17,39 @@ class TriageRepository:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=10.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 5000;")
         return conn
 
     def _init_schema(self) -> None:
         sql = SCHEMA_PATH.read_text(encoding="utf-8")
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             conn.executescript(sql)
 
     def next_token(self) -> int:
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             conn.execute("UPDATE token_sequence SET last_token = last_token + 1 WHERE id = 1")
             row = conn.execute("SELECT last_token FROM token_sequence WHERE id = 1").fetchone()
             return int(row["last_token"])
 
     def count_all_visits(self) -> int:
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             row = conn.execute("SELECT COUNT(*) AS cnt FROM queue_visits").fetchone()
             return int(row["cnt"])
 
     def clear_queue(self) -> None:
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM queue_visits")
 
     def upsert_visit(self, item: dict[str, Any]) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         created_at = str(item.get("created_at") or now)
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO queue_visits (
@@ -209,7 +212,7 @@ class TriageRepository:
 
     def mark_completed(self, visit_id: str) -> bool:
         now = datetime.now().isoformat(timespec="seconds")
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             cur = conn.execute(
                 "UPDATE queue_visits SET status = 'completed', updated_at = ? WHERE visit_id = ?",
                 (now, visit_id),
@@ -218,7 +221,7 @@ class TriageRepository:
 
     def assign_doctor(self, visit_id: str, doctor: str) -> bool:
         now = datetime.now().isoformat(timespec="seconds")
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             cur = conn.execute(
                 "UPDATE queue_visits SET assigned_doctor = ?, updated_at = ? WHERE visit_id = ?",
                 (doctor, now, visit_id),
@@ -227,7 +230,7 @@ class TriageRepository:
 
     def apply_override(self, visit_id: str, entry: dict[str, Any]) -> None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self._connect() as conn:
+        with self._lock, self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO override_audit_log (

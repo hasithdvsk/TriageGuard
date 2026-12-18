@@ -33,6 +33,7 @@ from .schemas import (  # noqa: E402
     AssignDoctorRequest,
     BatchRequest,
     ChatRequest,
+    ConcurrentIntakeRequest,
     IntakeVisit,
     LoginRequest,
     OverrideRequest,
@@ -191,6 +192,16 @@ def triage_single(visit: IntakeVisit) -> dict[str, Any]:
 def triage_batch(req: BatchRequest) -> dict[str, Any]:
     details = service.assess_batch(req.visits, add_to_queue=req.add_to_queue)
     return {"count": len(details), "disclaimer": DISCLAIMER, "predictions": details}
+
+
+@app.post("/triage/concurrent")
+def triage_concurrent(req: ConcurrentIntakeRequest) -> dict[str, Any]:
+    """Assess multiple patients submitted at the exact same time and return bay dispatch order."""
+    return service.assess_concurrent_arrivals(
+        visits=req.visits,
+        available_bays=req.available_bays,
+        add_to_queue=req.add_to_queue,
+    )
 
 
 @app.get("/samples")
