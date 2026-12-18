@@ -7,14 +7,14 @@ gsap.registerPlugin(ScrollTrigger, SplitText);
 export const ANIM_CONFIG = {
   easePrimary: "power3.out",
   easeHero: "expo.out",
-  durLine: 0.78,
-  durCard: 0.65,
-  durScrub: 1,
-  durRoute: 0.4,
-  durToolFade: 0.15,
-  staggerLine: 0.08,
-  staggerItem: 0.07,
-  yReveal: 40,
+  durLine: 0.45,
+  durCard: 0.34,
+  durScrub: 0.65,
+  durRoute: 0.15,
+  durToolFade: 0.1,
+  staggerLine: 0.045,
+  staggerItem: 0.035,
+  yReveal: 22,
   reducedMotionQuery: "(prefers-reduced-motion: reduce)",
 } as const;
 

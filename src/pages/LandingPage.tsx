@@ -47,7 +47,7 @@ export function LandingPage() {
     const reduced = window.matchMedia(ANIM_CONFIG.reducedMotionQuery).matches;
     if (reduced) return;
 
-    const lenis = new Lenis({ duration: 1.0, smoothWheel: true });
+    const lenis = new Lenis({ duration: 0.6, smoothWheel: true });
     lenisRef.current = lenis;
     lenis.on("scroll", ScrollTrigger.update);
 
@@ -144,11 +144,13 @@ export function LandingPage() {
         ScrollTrigger.refresh();
       };
 
-      const fontsReady = document.fonts?.ready
-        ? Promise.race([document.fonts.ready, new Promise<void>((res) => setTimeout(res, 300))])
-        : Promise.resolve();
+      init();
 
-      fontsReady.then(init);
+      if (document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+          if (!cancelled) ScrollTrigger.refresh();
+        });
+      }
 
       return () => {
         cancelled = true;
