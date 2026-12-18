@@ -52,9 +52,11 @@ def test_api_endpoints_auth_persistence_and_voice_assistant():
         assert health.status_code == 200
         assert health.json()["model_loaded"] is True
 
-        # PWA manifest & service worker served cleanly
+        # PWA manifest, service worker & favicon icons served cleanly
         assert client.get("/manifest.webmanifest").status_code == 200
         assert client.get("/sw.js").status_code == 200
+        assert client.get("/favicon.ico").status_code == 200
+        assert client.get("/icon-192.png").status_code == 200
 
         # Triage intake with ML word/vital explainability
         resp = client.post("/triage", json={

@@ -118,6 +118,26 @@ def serve_service_worker() -> FileResponse:
     return FileResponse(str(_public_asset("sw.js")), media_type="application/javascript")
 
 
+@app.get("/favicon.ico")
+def serve_favicon() -> FileResponse:
+    return FileResponse(str(_public_asset("favicon.ico")), media_type="image/x-icon")
+
+
+@app.get("/favicon-32x32.png")
+def serve_favicon_32() -> FileResponse:
+    return FileResponse(str(_public_asset("favicon-32x32.png")), media_type="image/png")
+
+
+@app.get("/icon-192.png")
+def serve_icon_192() -> FileResponse:
+    return FileResponse(str(_public_asset("icon-192.png")), media_type="image/png")
+
+
+@app.get("/icon-512.png")
+def serve_icon_512() -> FileResponse:
+    return FileResponse(str(_public_asset("icon-512.png")), media_type="image/png")
+
+
 @app.get("/auth/status")
 def auth_status(request: Request) -> dict[str, Any]:
     token = request.headers.get("x-clinician-token")

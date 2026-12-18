@@ -5,5 +5,17 @@
   "display": "standalone",
   "background_color": "#F7F7F5",
   "theme_color": "#2563EB",
-  "description": "Clinician-assisting OPD triage, multilingual voice assistant, and live priority queue."
+  "description": "Clinician-assisting OPD triage, multilingual voice assistant, and live priority queue.",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }
