@@ -38,20 +38,16 @@ export function MetricsPage() {
 
   if (error) {
     return (
-      <main className="py-10">
-        <div className="tg-container">
-          <p className="type-14" style={{ color: "var(--l1)" }}>{error}</p>
-        </div>
+      <main className="pb-12">
+        <p className="type-14" style={{ color: "var(--l1)" }}>{error}</p>
       </main>
     );
   }
 
   if (!data) {
     return (
-      <main className="py-10">
-        <div className="tg-container">
-          <p className="type-14" style={{ color: "var(--muted)" }}>Loading evaluation metrics…</p>
-        </div>
+      <main className="pb-12">
+        <p className="type-14" style={{ color: "var(--muted)" }}>Loading evaluation metrics…</p>
       </main>
     );
   }
@@ -107,8 +103,8 @@ export function MetricsPage() {
   const cmRows = ["1", "2", "3", "4", "5"];
 
   return (
-    <main ref={pageRef} className="py-10">
-      <div className="tg-container">
+    <main ref={pageRef} className="pb-12">
+      <div>
         <div className="tg-grid">
           <div data-dash-header className="col-span-12 flex flex-col gap-1 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
             <h1 className="type-40 font-heading" style={{ color: "var(--ink)" }}>

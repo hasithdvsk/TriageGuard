@@ -143,8 +143,8 @@ export function QueuePage() {
   const fcfsRank = new Map(fcfsQueue.map((item, idx) => [item.visit_id, idx + 1]));
 
   return (
-    <main ref={pageRef} className="py-10">
-      <div className="tg-container">
+    <main ref={pageRef} className="pb-12">
+      <div>
         <div className="tg-grid">
           <div data-dash-header className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-col gap-1">

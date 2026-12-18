@@ -1,14 +1,12 @@
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  FileSpreadsheet,
   Flag,
   HelpCircle,
-  Layers,
   Lock,
   Mic,
   MicOff,
@@ -16,10 +14,8 @@ import {
   ShieldAlert,
   Sparkles,
   Stethoscope,
-  Upload,
 } from "lucide-react";
 import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
-import { ConcurrentIntakeSector } from "../components/ConcurrentIntakeSector";
 import { LevelBadge } from "../components/LevelBadge";
 import { animateRevealElement, buildDashboardTimeline } from "../animations/timelines";
 import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
@@ -50,73 +46,8 @@ const INITIAL_FORM: IntakePayload = {
   add_to_queue: true,
 };
 
-const SAMPLE_BATCH_CSV = `age_years,sex,arrival_mode,bp_systolic,bp_diastolic,pulse_bpm,temp_c,spo2_pct,chief_complaint,known_conditions
-68,M,brought by family,100,64,106,36.6,96,"subah se pet mein gas aur ghabrahat, pasina aa raha hai",sugar; HTN
-62,M,ambulance-referred,92,60,134,37.8,83,"saans bilkul nahi aa rahi",COPD
-41,F,walk-in,0,0,,,99,"doctor ko dikhana hai",
-32,F,walk-in,76,118,78,36.8,99,"2 din se halka zukaam hai refill chahiye",thyroid`;
-
-function splitCsvLine(line: string): string[] {
-  const cells: string[] = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-    } else if (ch === "," && !inQuotes) {
-      cells.push(cur.trim());
-      cur = "";
-    } else {
-      cur += ch;
-    }
-  }
-  cells.push(cur.trim());
-  return cells;
-}
-
-function parseBatchCsv(csvText: string): IntakePayload[] {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
-  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
-  const numOrNull = (val: string | undefined) => (val && val !== "" && !Number.isNaN(Number(val)) ? Number(val) : null);
-
-  return lines.slice(1).map((line) => {
-    const cols = splitCsvLine(line);
-    const row: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      row[h] = cols[idx] ?? "";
-    });
-    const sexVal = row.sex === "F" || row.sex === "Other" ? row.sex : "M";
-    const arrVal =
-      row.arrival_mode === "brought by family" || row.arrival_mode === "ambulance-referred"
-        ? row.arrival_mode
-        : "walk-in";
-    return {
-      age_years: Math.max(0, Math.min(120, Number(row.age_years || 35))),
-      age_months: numOrNull(row.age_months),
-      sex: sexVal,
-      pregnant: row.pregnant === "Y" || row.pregnant === "N" || row.pregnant === "unknown" ? row.pregnant : "",
-      arrival_mode: arrVal,
-      bp_systolic: numOrNull(row.bp_systolic),
-      bp_diastolic: numOrNull(row.bp_diastolic),
-      pulse_bpm: numOrNull(row.pulse_bpm),
-      temp_c: numOrNull(row.temp_c),
-      spo2_pct: numOrNull(row.spo2_pct),
-      chief_complaint: row.chief_complaint ?? "",
-      known_conditions: row.known_conditions ?? "",
-      current_medications: row.current_medications ?? "",
-      add_to_queue: false,
-    };
-  });
-}
-
 export function TriagePage() {
   const location = useLocation();
-  const [mode, setMode] = useState<"single" | "concurrent" | "batch">("single");
   const [form, setForm] = useState<IntakePayload>(INITIAL_FORM);
   const [presets, setPresets] = useState<SamplePreset[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
@@ -128,12 +59,6 @@ export function TriagePage() {
   const [dictateLang, setDictateLang] = useState<SpeechLangCode>("en-IN");
   const [sttAvailable, setSttAvailable] = useState(false);
   const recRef = useRef<{ stop: () => void } | null>(null);
-
-  // Batch CSV state
-  const [csvText, setCsvText] = useState(SAMPLE_BATCH_CSV);
-  const [batchAddToQueue, setBatchAddToQueue] = useState(false);
-  const [batchResults, setBatchResults] = useState<TriageResult[]>([]);
-  const [batchRunning, setBatchRunning] = useState(false);
 
   // Override state (expanded by default so human-in-the-loop control is immediately usable)
   const [showOverride, setShowOverride] = useState(true);
@@ -154,7 +79,7 @@ export function TriagePage() {
       if (!pageRef.current) return;
       buildDashboardTimeline(pageRef.current);
     },
-    { scope: pageRef, dependencies: [mode] },
+    { scope: pageRef },
   );
 
   useEffect(() => {
@@ -176,7 +101,6 @@ export function TriagePage() {
     const prefill = (location.state as { prefill?: IntakePayload } | null)?.prefill;
     if (prefill) {
       const merged: IntakePayload = { ...INITIAL_FORM, ...prefill, add_to_queue: true };
-      setMode("single");
       setForm(merged);
       runTriage(merged);
     }
@@ -371,195 +295,42 @@ export function TriagePage() {
     }
   }
 
-  function handleCsvFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setCsvText(reader.result);
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  async function handleBatchRun() {
-    setError(null);
-    const visits = parseBatchCsv(csvText);
-    if (visits.length === 0) {
-      setError("CSV needs a header row and at least 1 patient row.");
-      return;
-    }
-    setBatchRunning(true);
-    try {
-      const res = await api.triageBatch(visits, batchAddToQueue);
-      setBatchResults(res.predictions);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Batch screening failed");
-    } finally {
-      setBatchRunning(false);
-    }
-  }
-
   const parseNum = (v: string) => (v.trim() === "" ? null : Number(v));
 
   return (
-    <main ref={pageRef} className="py-10">
-      <div className="tg-container">
+    <main ref={pageRef} className="pb-12">
+      <div>
         <div className="tg-grid">
           {/* Header aligned to grid col 1 */}
           <div data-dash-header className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-4 border-b" style={{ borderColor: "var(--line)" }}>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1">
               <h1 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
-                Live OPD Triage Desk
+                Patient Intake Desk
               </h1>
               <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-                Clinician-assisting decision support · Voice-enabled intake · Target inference &lt; 200 ms.
+                Single-patient assessment, voice dictation, explainable vitals check, and nurse override.
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMode("single")}
-                className="rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: mode === "single" ? "var(--accent)" : "var(--surface)",
-                  color: mode === "single" ? "var(--accent-ink)" : "var(--ink)",
-                  borderColor: mode === "single" ? "var(--accent)" : "var(--line)",
-                }}
+              <Link
+                to="/simultaneous"
+                className="rounded-full border px-3.5 py-1.5 text-xs font-medium no-underline"
+                style={{ backgroundColor: "var(--surface)", borderColor: "var(--olive)", color: "var(--ink)" }}
               >
-                Single Intake
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("concurrent")}
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: mode === "concurrent" ? "var(--accent)" : "var(--surface)",
-                  color: mode === "concurrent" ? "var(--accent-ink)" : "var(--ink)",
-                  borderColor: mode === "concurrent" ? "var(--accent)" : "var(--line)",
-                }}
+                Simultaneous Rush →
+              </Link>
+              <Link
+                to="/batch"
+                className="rounded-full border px-3.5 py-1.5 text-xs font-medium no-underline"
+                style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--muted)" }}
               >
-                <Layers size={14} aria-hidden="true" />
-                <span>3-Way Simultaneous</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("batch")}
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
-                style={{
-                  backgroundColor: mode === "batch" ? "var(--accent)" : "var(--surface)",
-                  color: mode === "batch" ? "var(--accent-ink)" : "var(--ink)",
-                  borderColor: mode === "batch" ? "var(--accent)" : "var(--line)",
-                }}
-              >
-                <FileSpreadsheet size={14} aria-hidden="true" />
-                <span>Batch CSV Screening</span>
-              </button>
+                Batch CSV →
+              </Link>
             </div>
           </div>
 
-          {mode === "concurrent" ? (
-            <ConcurrentIntakeSector />
-          ) : mode === "batch" ? (
-            <section data-dash-card className="col-span-12 flex flex-col gap-6">
-              <div className="tg-card p-6 flex flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                      Bulk CSV Triage Screening
-                    </h2>
-                    <p className="type-14 m-0 mt-1" style={{ color: "var(--muted)" }}>
-                      Upload a clinic arrival CSV or edit the sample rows below to triage up to 500 visits at once.
-                    </p>
-                  </div>
-                  <label
-                    className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium cursor-pointer"
-                    style={{ backgroundColor: "var(--bg)", borderColor: "var(--line)", color: "var(--ink)" }}
-                  >
-                    <Upload size={14} aria-hidden="true" />
-                    <span>Upload CSV</span>
-                    <input type="file" accept=".csv,text/csv" onChange={handleCsvFile} className="hidden" />
-                  </label>
-                </div>
-
-                <textarea
-                  rows={6}
-                  value={csvText}
-                  onChange={(e) => setCsvText(e.target.value)}
-                  className="rounded-lg border px-3 py-2 text-xs font-mono"
-                  style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <label className="inline-flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--muted)" }}>
-                    <input
-                      type="checkbox"
-                      checked={batchAddToQueue}
-                      onChange={(e) => setBatchAddToQueue(e.target.checked)}
-                    />
-                    <span>Enqueue all screened visits into SQLite OPD waiting queue</span>
-                  </label>
-
-                  <button
-                    type="button"
-                    disabled={batchRunning}
-                    onClick={handleBatchRun}
-                    className="rounded-full px-6 py-2.5 text-sm font-semibold border-0 cursor-pointer"
-                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                  >
-                    {batchRunning ? "Screening…" : "Run Batch Triage"}
-                  </button>
-                </div>
-                {error && <p className="type-14 m-0" style={{ color: "var(--l1)" }}>{error}</p>}
-              </div>
-
-              {batchResults.length > 0 && (
-                <div className="tg-card p-6 overflow-x-auto">
-                  <h3 className="type-24 font-heading mb-4" style={{ color: "var(--ink)" }}>
-                    Screened Visits ({batchResults.length})
-                  </h3>
-                  <table className="w-full border-collapse text-xs text-left">
-                    <thead>
-                      <tr style={{ color: "var(--muted)" }}>
-                        <th className="border-b py-2 pr-3" style={{ borderColor: "var(--line)" }}>Visit</th>
-                        <th className="border-b py-2 pr-3" style={{ borderColor: "var(--line)" }}>Level</th>
-                        <th className="border-b py-2 pr-3" style={{ borderColor: "var(--line)" }}>Department</th>
-                        <th className="border-b py-2 pr-3" style={{ borderColor: "var(--line)" }}>Red Flags</th>
-                        <th className="border-b py-2 pr-3" style={{ borderColor: "var(--line)" }}>Confidence</th>
-                        <th className="border-b py-2" style={{ borderColor: "var(--line)" }}>Warnings</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {batchResults.map((row) => (
-                        <tr key={row.visit_id}>
-                          <td className="border-b py-2.5 pr-3 font-mono" style={{ borderColor: "var(--line)" }}>{row.visit_id}</td>
-                          <td className="border-b py-2.5 pr-3" style={{ borderColor: "var(--line)" }}>
-                            <LevelBadge level={row.triage_level} size="sm" />
-                          </td>
-                          <td className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>
-                            {row.department || "Nurse ABSTAIN"}
-                          </td>
-                          <td className="border-b py-2.5 pr-3 font-mono" style={{ borderColor: "var(--line)" }}>
-                            {row.red_flags.length ? row.red_flags.join(", ") : "—"}
-                          </td>
-                          <td className="border-b py-2.5 pr-3" style={{ borderColor: "var(--line)" }}>
-                            {Math.round(row.confidence * 100)}%
-                          </td>
-                          <td className="border-b py-2.5" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
-                            {row.data_quality_warnings.length ? row.data_quality_warnings.join("; ") : "Clean"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          ) : (
-            <>
-              {/* Preset chips */}
+          {/* Preset chips */}
               {presets.length > 0 && (
                 <div className="col-span-12 flex flex-wrap items-center gap-2">
                   <span className="type-14 font-medium mr-1" style={{ color: "var(--muted)" }}>
@@ -1213,8 +984,6 @@ export function TriagePage() {
                   </div>
                 )}
               </section>
-            </>
-          )}
         </div>
       </div>
 
