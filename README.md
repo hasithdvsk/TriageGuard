@@ -2,10 +2,19 @@
 
 > **Disclaimer:** Synthetic data, simplified ESI v4 / NEWS2 / PALS hackathon rubric (TalentAP Hackathon 2026 — Problem HC-01/H1, Chandrapuri District Hospital). **Clinician-assisting only — NOT for clinical use.** Human nurses and doctors always retain final override authority.
 
-TriageGuard is a hybrid **deterministic clinical rules + calibrated ML + expected-cost minimization** OPD triage system with a FastAPI backend and a GSAP-choreographed clinician-assist web interface.
+TriageGuard is a clinician-assisting Emergency & Outpatient Department (OPD) triage web application built for high-volume clinics (modeled on Chandrapuri District Hospital's ~800 walk-ins/day with 2 doctors).
 
 - **Live Frontend (Vercel):** https://triageguard1.vercel.app/
 - **Live Backend API (Render):** https://triageguard-7iy6.onrender.com/ (`/health`)
+
+### What It Does & Problem It Solves
+In busy outpatient counters, first-come, first-served (FCFS) queues leave high-risk patients—such as an elderly diabetic reporting *"pet mein gas aur ghabrahat"* (atypical cardiac presentation) or a febrile infant—waiting behind routine colds and prescription refills. Dirty intake entries (`BP = 0`, swapped systolic/diastolic values, Fahrenheit temperatures) and multilingual complaints further slow counter staff.
+
+TriageGuard solves this in under 200 ms per patient:
+1. **Cleans messy vitals automatically** and flags implausible readings for the nurse.
+2. **Understands multilingual & Hinglish complaints** (11 Indian languages, Devanagari transliteration, shorthand, and negation).
+3. **Prioritizes true emergencies safely** using calibrated machine learning plus hard-coded clinical safety rules that can only escalate urgency (never downgrade), while routing uninformative records to **ABSTAIN** for immediate nurse check.
+4. **Manages the live OPD queue** with single-patient intake, simultaneous rush bay dispatch, batch CSV screening, real-time SLA tracking, and audit-logged clinician overrides.
 
 ---
 
@@ -193,7 +202,7 @@ git archive --format=zip --prefix=ZE26H04_H1/ HEAD -o ZE26H04_H1.zip
 
 ## Safety, Security, Escalation Path & Limitations
 - **Safety / Escalation**: Any Level 1–2 rule or detected red flag forces `Emergency/Casualty` routing; uninformative complaints with `≤ 1` usable vital route to `ABSTAIN` ("send to nurse now"); every triage card exposes an audit-logged **Clinician Override** form.
-- **Secrets, Access & Input Validation**: No API keys, credentials, datasets, or model binaries are committed (`.gitignore` excludes `.env`, `data/`, `models/`, `.venv/`, `node_modules/`, `dist/`; `.env.example` provides safe defaults). FastAPI runs with `debug=False` by default, restricts CORS to explicit local origins via `TRIAGEGUARD_CORS_ORIGINS`, validates all intake/override types, ranges, lengths, and enums in `FULL_CODE/app/schemas.py`, and never passes user input or model output to `eval`, `exec`, shell commands, or unsafe deserialization.
+- **Secrets, Access & Input Validation**: No API keys, credentials, datasets, or model binaries are committed (`.gitignore` excludes `.env*`, `data/`, `models/`, `*.db`, `.venv/`, `node_modules/`, `dist/`; `.env.example` provides safe defaults). FastAPI runs with `debug=False` by default, restricts CORS to explicit allowed origins via `TRIAGEGUARD_CORS_ORIGINS`, validates all intake/override types, ranges, lengths, and enums in `FULL_CODE/app/schemas.py`, enforces HMAC clinician PIN auth on mutating queue/override endpoints, uses parameterized SQLite queries, and never passes user input or model output to `eval`, `exec`, shell commands, or unsafe deserialization.
 - **Limitations & Known Issues**:
   - Trained and evaluated solely on the synthetic TalentAP H1 dataset generated under simplified ESI/NEWS2/PALS rules; no lab, ECG, or imaging inputs.
   - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4169`).
