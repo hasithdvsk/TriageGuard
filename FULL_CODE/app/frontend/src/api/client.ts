@@ -238,7 +238,12 @@ export interface MetricsPayload {
 }
 
 const TOKEN_STORAGE_KEY = "tg_clinician_token";
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+const DEFAULT_HOSTED_API = "https://triageguard-7iy6.onrender.com";
+const ENV_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const IS_LOCAL_HOST =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+const API_BASE_URL = ENV_API_BASE_URL || (IS_LOCAL_HOST ? "" : DEFAULT_HOSTED_API);
 
 export function apiUrl(path: string): string {
   return path.startsWith("http") ? path : `${API_BASE_URL}${path}`;
