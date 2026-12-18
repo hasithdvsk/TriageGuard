@@ -238,18 +238,18 @@ export function ConcurrentIntakeSector() {
 
   return (
     <section data-dash-card className="col-span-12 flex flex-col gap-6">
-      {/* Control Bar & Scenario Presets */}
-      <div className="tg-card tg-brass-frame p-6 flex flex-col gap-4">
+      {/* Scenario Presets & Active Bays Bar (Open Borderless Section) */}
+      <div className="flex flex-col gap-4 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <div className="flex items-center gap-2">
-              <Users size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />
+              <Users size={16} style={{ color: "var(--accent)" }} aria-hidden="true" />
               <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                Simultaneous Arrivals Conflict Resolver ({slots.length} Intakes at Once)
+                {slots.length} Concurrent Intakes
               </h2>
             </div>
             <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-              When {slots.length} patients are submitted at the exact same timestamp, FCFS cannot decide who goes first. TriageGuard triages all arrivals in parallel, breaks same-level ties by rule escalation, calibrated emergency probability, and vulnerability, and dispatches open bays.
+              All slots share one arrival timestamp. TriageGuard breaks same-level ties by rule escalation, emergency probability, and clinical vulnerability.
             </p>
           </div>
 
@@ -258,33 +258,38 @@ export function ConcurrentIntakeSector() {
               <button
                 type="button"
                 onClick={() => setSlots((p) => [...p, { ...BLANK_SLOT }])}
-                className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium cursor-pointer"
-                style={{ backgroundColor: "var(--bg)", borderColor: "var(--olive)", color: "var(--ink)" }}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer"
+                style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
               >
                 <Plus size={13} aria-hidden="true" />
-                <span>Add Patient Slot</span>
+                <span>Add Slot</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Preset Rush Scenarios + Active Bays */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t" style={{ borderColor: "var(--line)" }}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>
-              3-Way Rush Scenarios:
-            </span>
-            {SCENARIOS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => loadScenario(s)}
-                className="rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer"
-                style={{ backgroundColor: "var(--bg)", borderColor: "var(--line)", color: "var(--ink)" }}
-              >
-                {s.label}
-              </button>
-            ))}
+        {/* Scenario Dropdown + Active Bays */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <label htmlFor="rush-scenario-select" className="text-xs font-medium" style={{ color: "var(--muted)" }}>
+              Scenario:
+            </label>
+            <select
+              id="rush-scenario-select"
+              defaultValue={SCENARIOS[0].id}
+              onChange={(e) => {
+                const hit = SCENARIOS.find((s) => s.id === e.target.value);
+                if (hit) loadScenario(hit);
+              }}
+              className="rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer"
+              style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
+            >
+              {SCENARIOS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -298,9 +303,9 @@ export function ConcurrentIntakeSector() {
                   key={bay}
                   type="button"
                   onClick={() => toggleBay(bay)}
-                  className="rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer"
+                  className="rounded-lg border px-3 py-1 text-xs font-semibold cursor-pointer"
                   style={{
-                    backgroundColor: active ? "var(--accent)" : "var(--bg)",
+                    backgroundColor: active ? "var(--accent)" : "var(--surface)",
                     color: active ? "var(--accent-ink)" : "var(--muted)",
                     borderColor: active ? "var(--accent)" : "var(--line)",
                   }}
@@ -313,22 +318,18 @@ export function ConcurrentIntakeSector() {
         </div>
       </div>
 
-      {/* Concurrent Submission Cards (3 side-by-side) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      {/* Concurrent Submission Columns (Hairline Divided, Zero Box Borders) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
         {slots.map((slot, idx) => (
-          <div key={idx} className="tg-card p-5 flex flex-col gap-3">
+          <div
+            key={idx}
+            className={`flex flex-col gap-3 ${idx < slots.length - 1 ? "lg:border-r lg:pr-6" : ""}`}
+            style={{ borderColor: "var(--line)" }}
+          >
             <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: "var(--line)" }}>
-              <div className="flex items-center gap-2">
-                <span
-                  className="tg-badge font-mono"
-                  style={{ backgroundColor: "var(--bg)", color: "var(--accent)", border: "1px solid var(--brass)" }}
-                >
-                  Submission #{idx + 1}
-                </span>
-                <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-                  Same arrival timestamp
-                </span>
-              </div>
+              <span className="text-xs font-mono font-semibold" style={{ color: "var(--accent)" }}>
+                Submission #{idx + 1}
+              </span>
               {slots.length > 2 && (
                 <button
                   type="button"
@@ -465,7 +466,7 @@ export function ConcurrentIntakeSector() {
       </div>
 
       {/* Submit Action Bar */}
-      <div className="tg-card p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <label className="inline-flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--muted)" }}>
           <input
             type="checkbox"
@@ -493,30 +494,24 @@ export function ConcurrentIntakeSector() {
         </p>
       )}
 
-      {/* Resolved Dispatch Panel */}
+      {/* Resolved Dispatch Panel (Clean Architectural Ledger) */}
       {resolution && (
-        <div ref={resultsRef} className="tg-card tg-brass-frame p-6 flex flex-col gap-5">
+        <div ref={resultsRef} className="pt-6 border-t flex flex-col gap-5" style={{ borderColor: "var(--line)" }}>
           <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b" style={{ borderColor: "var(--line)" }}>
             <div className="space-y-1 max-w-3xl">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="tg-badge font-mono"
-                  style={{ backgroundColor: "var(--forest)", color: "var(--brass)", border: "1px solid var(--brass)" }}
-                >
-                  CONCURRENT WAVE @ {resolution.concurrent_timestamp}
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+                <span style={{ color: "var(--brass)" }}>
+                  WAVE @ {resolution.concurrent_timestamp}
                 </span>
                 {resolution.overflow_count > 0 && (
-                  <span
-                    className="tg-badge"
-                    style={{ backgroundColor: "rgba(163, 28, 27, 0.22)", color: "#F3F4F0", border: "1px solid var(--crimson)" }}
-                  >
+                  <span className="inline-flex items-center gap-1" style={{ color: "var(--crimson)" }}>
                     <AlertTriangle size={12} aria-hidden="true" />
                     <span>{resolution.overflow_count} Priority Overflow</span>
                   </span>
                 )}
               </div>
               <h3 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                Resolved Dispatch Order &amp; Bay Allocation
+                Resolved Dispatch Order
               </h3>
               <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
                 {resolution.resolution_summary}
@@ -527,8 +522,8 @@ export function ConcurrentIntakeSector() {
               <button
                 type="button"
                 onClick={() => navigate("/queue")}
-                className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
-                style={{ backgroundColor: "var(--bg)", borderColor: "var(--brass)", color: "var(--ink)" }}
+                className="inline-flex items-center gap-2 text-xs font-semibold bg-transparent border-0 p-0 cursor-pointer"
+                style={{ color: "var(--accent)" }}
               >
                 <span>Open Live Queue</span>
                 <ArrowRight size={13} aria-hidden="true" />
@@ -536,15 +531,12 @@ export function ConcurrentIntakeSector() {
             )}
           </div>
 
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
             {resolution.dispatches.map((d) => (
               <article
                 key={d.visit_id}
-                className="rounded-xl border p-4 flex flex-wrap items-start justify-between gap-4"
-                style={{
-                  borderColor: d.queued_overflow ? "var(--crimson)" : d.dispatch_rank === 1 ? "var(--brass)" : "var(--line)",
-                  backgroundColor: "var(--bg)",
-                }}
+                className="border-b py-4 flex flex-wrap items-start justify-between gap-4"
+                style={{ borderColor: "var(--line)" }}
               >
                 <div className="flex flex-col gap-2 max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2">

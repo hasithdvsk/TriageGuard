@@ -56,7 +56,7 @@ export function RulesAuditPage() {
         </header>
 
         {/* Escalation Rules */}
-        <section data-dash-card className="tg-card p-6 flex flex-col gap-4">
+        <section data-dash-card className="flex flex-col gap-4 pb-6 border-b" style={{ borderColor: "var(--line)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldAlert size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />
@@ -69,12 +69,12 @@ export function RulesAuditPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-1">
             {ESCALATION_RULES.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border p-3.5 flex items-start justify-between gap-3"
-                style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                className="border-b py-3 flex items-start justify-between gap-3"
+                style={{ borderColor: "var(--line)" }}
               >
                 <div className="space-y-1">
                   <div className="text-xs font-mono font-semibold" style={{ color: "var(--accent)" }}>
@@ -91,7 +91,7 @@ export function RulesAuditPage() {
         </section>
 
         {/* Override Audit Trail */}
-        <section data-dash-card className="tg-card p-6 flex flex-col gap-4">
+        <section data-dash-card className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
               Clinician Override Audit Log
@@ -110,12 +110,12 @@ export function RulesAuditPage() {
               No overrides recorded yet. Unlock Clinician PIN in the header and override any visit from Patient Intake.
             </p>
           ) : (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col">
               {overrides.map((ov, i) => (
                 <div
                   key={`${ov.visit_id}-${ov.timestamp}-${i}`}
-                  className="rounded-lg border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
-                  style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                  className="border-b py-3 text-xs flex flex-wrap items-center justify-between gap-2"
+                  style={{ borderColor: "var(--line)" }}
                 >
                   <div>
                     <strong style={{ color: "var(--ink)" }}>{ov.clinician_name}</strong> changed{" "}

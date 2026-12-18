@@ -1,17 +1,18 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { Lock, Menu, ShieldCheck, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 
-const LINKS = [
+const LANDING_LINKS = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/triage", label: "Intake" },
-  { to: "/simultaneous", label: "Simultaneous" },
   { to: "/queue", label: "Queue" },
   { to: "/metrics", label: "Metrics" },
 ];
 
 export function TopNav() {
+  const location = useLocation();
+  const isLanding = location.pathname === "/";
   const [open, setOpen] = useState(false);
   const [authModal, setAuthModal] = useState(false);
   const [authRequired, setAuthRequired] = useState(true);
@@ -69,22 +70,24 @@ export function TopNav() {
             <span>TriageGuard</span>
           </NavLink>
 
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-6">
-            {LINKS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `type-14 font-medium no-underline transition-colors ${isActive ? "font-semibold" : ""}`
-                }
-                style={({ isActive }) => ({
-                  color: isActive ? "var(--accent)" : "var(--muted)",
-                })}
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          {isLanding && (
+            <nav aria-label="Main navigation" className="hidden md:flex items-center gap-6">
+              {LANDING_LINKS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    `type-14 font-medium no-underline transition-colors ${isActive ? "font-semibold" : ""}`
+                  }
+                  style={({ isActive }) => ({
+                    color: isActive ? "var(--accent)" : "var(--muted)",
+                  })}
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -174,7 +177,7 @@ export function TopNav() {
           className="md:hidden border-t px-4 py-3 flex flex-col gap-3"
           style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)" }}
         >
-          {LINKS.map((item) => (
+          {LANDING_LINKS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

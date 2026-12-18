@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
 import { Activity, AlertCircle, Check, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { api, type OverrideRecord, type QueueItem } from "../api/client";
+import { api, type QueueItem } from "../api/client";
 import { buildDashboardTimeline } from "../animations/timelines";
 import { LevelBadge } from "../components/LevelBadge";
 
@@ -10,7 +11,6 @@ const DOCTOR_BAYS = ["", "Doctor 1", "Doctor 2", "Casualty Bay"];
 export function QueuePage() {
   const [priorityQueue, setPriorityQueue] = useState<QueueItem[]>([]);
   const [fcfsQueue, setFcfsQueue] = useState<QueueItem[]>([]);
-  const [overrides, setOverrides] = useState<OverrideRecord[]>([]);
   const [departments, setDepartments] = useState<string[]>([]);
   const [deptFilter, setDeptFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -37,14 +37,12 @@ export function QueuePage() {
   async function loadAll(selectedDept = deptFilter) {
     setLoading(true);
     try {
-      const [pq, fq, ov] = await Promise.all([
+      const [pq, fq] = await Promise.all([
         api.queue("priority", selectedDept || undefined),
         api.queue("fcfs", selectedDept || undefined),
-        api.overrides(),
       ]);
       setPriorityQueue(pq.queue);
       setFcfsQueue(fq.queue);
-      setOverrides(ov.overrides);
     } finally {
       setLoading(false);
     }
@@ -204,199 +202,166 @@ export function QueuePage() {
             </div>
           )}
 
-          {/* Left: TriageGuard Priority Queue */}
-          <section className="col-span-12 lg:col-span-6">
-            <div data-dash-card className="tg-card p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                  TriageGuard Priority Queue
-                </h2>
-                <span className="tg-badge" style={{ backgroundColor: "var(--bg)", color: "var(--accent)", border: "1px solid var(--line)" }}>
-                  {priorityQueue.length} waiting
-                </span>
-              </div>
-
-              {loading ? (
-                <p className="type-14" style={{ color: "var(--muted)" }}>Loading queue…</p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {priorityQueue.map((item, idx) => {
-                    const origRank = fcfsRank.get(item.visit_id) ?? idx + 1;
-                    const delta = origRank - (idx + 1);
-                    return (
-                      <article
-                        key={item.visit_id}
-                        className="rounded-xl border p-4 flex flex-col gap-2.5"
-                        style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-heading font-semibold text-sm" style={{ color: "var(--ink)" }}>
-                              #{idx + 1}
-                            </span>
-                            <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
-                              Token #{item.token_no}
-                            </span>
-                            {delta > 0 && (
-                              <span className="text-xs font-semibold" style={{ color: "var(--l4)" }}>
-                                ▲ +{delta} vs FCFS
-                              </span>
-                            )}
-                            <span
-                              className="text-[11px] font-medium px-2 py-0.5 rounded-full border"
-                              style={{
-                                borderColor: item.sla_breached ? "var(--l1)" : "var(--line)",
-                                color: item.sla_breached ? "var(--l1)" : "var(--muted)",
-                                backgroundColor: "var(--surface)",
-                              }}
-                            >
-                              Wait {item.wait_minutes ?? 0}m / {item.sla_limit_minutes ?? 30}m SLA
-                            </span>
-                          </div>
-                          <LevelBadge level={item.triage_level} size="sm" />
-                        </div>
-
-                        <div className="text-xs" style={{ color: "var(--ink)" }}>
-                          <strong>{item.age_years}y {item.sex}</strong> · {item.department || "Nurse assessment"}
-                        </div>
-                        <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
-                          {item.chief_complaint || "(blank complaint)"}
-                        </p>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <select
-                            aria-label={`Assign doctor bay for ${item.visit_id}`}
-                            value={item.assigned_doctor ?? ""}
-                            onChange={(e) => handleAssign(item.visit_id, e.target.value)}
-                            className="rounded-full border px-2.5 py-1 text-xs"
-                            style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
-                          >
-                            {DOCTOR_BAYS.map((bay) => (
-                              <option key={bay || "unassigned"} value={bay}>
-                                {bay || "Unassigned bay"}
-                              </option>
-                            ))}
-                          </select>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openRetriage(item)}
-                              className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer"
-                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
-                            >
-                              <SlidersHorizontal size={12} aria-hidden="true" />
-                              <span>Re-triage</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleComplete(item.visit_id)}
-                              className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer"
-                              style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
-                            >
-                              <Check size={12} aria-hidden="true" />
-                              <span>Mark seen</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {retriageId === item.visit_id && (
-                          <form onSubmit={(e) => submitRetriage(e, item.visit_id)} className="mt-2 pt-3 border-t grid grid-cols-5 gap-2" style={{ borderColor: "var(--line)" }}>
-                            <input type="number" step="any" placeholder="SBP" value={rtSbp} onChange={(e) => setRtSbp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <input type="number" step="any" placeholder="DBP" value={rtDbp} onChange={(e) => setRtDbp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <input type="number" step="any" placeholder="HR" value={rtPulse} onChange={(e) => setRtPulse(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <input type="number" step="any" placeholder="Temp" value={rtTemp} onChange={(e) => setRtTemp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <input type="number" step="any" placeholder="SpO2" value={rtSpo2} onChange={(e) => setRtSpo2(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <button type="submit" className="col-span-5 rounded-full py-1.5 text-xs font-semibold border-0 cursor-pointer" style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}>
-                              Re-run triage with updated vitals
-                            </button>
-                          </form>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
+          {/* Left: TriageGuard Priority Queue (Open List, Zero Card Boxes) */}
+          <section data-dash-card className="col-span-12 lg:col-span-6 lg:border-r lg:pr-6" style={{ borderColor: "var(--line)" }}>
+            <div className="flex items-baseline justify-between mb-3 pb-2 border-b" style={{ borderColor: "var(--line)" }}>
+              <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
+                TriageGuard Priority Order
+              </h2>
+              <span className="text-xs font-mono" style={{ color: "var(--accent)" }}>
+                {priorityQueue.length} waiting
+              </span>
             </div>
-          </section>
 
-          {/* Right: FCFS Order */}
-          <section className="col-span-12 lg:col-span-6">
-            <div data-dash-card className="tg-card p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                  First-Come, First-Served (FCFS)
-                </h2>
-                <span className="tg-badge" style={{ backgroundColor: "var(--bg)", color: "var(--muted)", border: "1px solid var(--line)" }}>
-                  Arrival token order
-                </span>
-              </div>
-
-              {loading ? (
-                <p className="type-14" style={{ color: "var(--muted)" }}>Loading queue…</p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {fcfsQueue.map((item, idx) => (
+            {loading ? (
+              <p className="type-14" style={{ color: "var(--muted)" }}>Loading queue…</p>
+            ) : (
+              <div className="flex flex-col">
+                {priorityQueue.map((item, idx) => {
+                  const origRank = fcfsRank.get(item.visit_id) ?? idx + 1;
+                  const delta = origRank - (idx + 1);
+                  return (
                     <article
                       key={item.visit_id}
-                      className="rounded-xl border p-4 flex flex-col gap-2"
-                      style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }}
+                      className="border-b py-4 flex flex-col gap-2"
+                      style={{ borderColor: "var(--line)" }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-heading font-semibold text-sm" style={{ color: "var(--ink)" }}>
-                            FCFS #{idx + 1}
+                            #{idx + 1}
                           </span>
                           <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
                             Token #{item.token_no}
                           </span>
+                          {delta > 0 && (
+                            <span className="text-xs font-semibold" style={{ color: "var(--l4)" }}>
+                              ▲ +{delta} vs FCFS
+                            </span>
+                          )}
+                          <span
+                            className="text-[11px]"
+                            style={{ color: item.sla_breached ? "var(--crimson)" : "var(--muted)" }}
+                          >
+                            · {item.wait_minutes ?? 0}m / {item.sla_limit_minutes ?? 30}m SLA
+                          </span>
                         </div>
                         <LevelBadge level={item.triage_level} size="sm" />
                       </div>
+
                       <div className="text-xs" style={{ color: "var(--ink)" }}>
-                        <strong>{item.age_years}y {item.sex}</strong> · {item.arrival_mode}
+                        <strong>{item.age_years}y {item.sex}</strong> · {item.department || "Nurse assessment"}
                       </div>
                       <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
                         {item.chief_complaint || "(blank complaint)"}
                       </p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <select
+                          aria-label={`Assign doctor bay for ${item.visit_id}`}
+                          value={item.assigned_doctor ?? ""}
+                          onChange={(e) => handleAssign(item.visit_id, e.target.value)}
+                          className="rounded border px-2.5 py-1 text-xs"
+                          style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
+                        >
+                          {DOCTOR_BAYS.map((bay) => (
+                            <option key={bay || "unassigned"} value={bay}>
+                              {bay || "Unassigned bay"}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => openRetriage(item)}
+                            className="inline-flex items-center gap-1 text-xs font-medium bg-transparent border-0 p-0 cursor-pointer"
+                            style={{ color: "var(--ink)" }}
+                          >
+                            <SlidersHorizontal size={12} aria-hidden="true" />
+                            <span>Re-triage</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleComplete(item.visit_id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold bg-transparent border-0 p-0 cursor-pointer"
+                            style={{ color: "var(--accent)" }}
+                          >
+                            <Check size={12} aria-hidden="true" />
+                            <span>Mark seen</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {retriageId === item.visit_id && (
+                        <form onSubmit={(e) => submitRetriage(e, item.visit_id)} className="mt-2 pt-3 border-t grid grid-cols-5 gap-2" style={{ borderColor: "var(--line)" }}>
+                          <input type="number" step="any" placeholder="SBP" value={rtSbp} onChange={(e) => setRtSbp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
+                          <input type="number" step="any" placeholder="DBP" value={rtDbp} onChange={(e) => setRtDbp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
+                          <input type="number" step="any" placeholder="HR" value={rtPulse} onChange={(e) => setRtPulse(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
+                          <input type="number" step="any" placeholder="Temp" value={rtTemp} onChange={(e) => setRtTemp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
+                          <input type="number" step="any" placeholder="SpO2" value={rtSpo2} onChange={(e) => setRtSpo2(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
+                          <button type="submit" className="col-span-5 rounded-full py-1.5 text-xs font-semibold border-0 cursor-pointer" style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}>
+                            Re-run triage with updated vitals
+                          </button>
+                        </form>
+                      )}
                     </article>
-                  ))}
-                </div>
-              )}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
-          {/* Clinician Overrides Log */}
-          <section className="col-span-12">
-            <div data-dash-card className="tg-card p-6">
-              <h2 className="type-24 font-heading mb-3" style={{ color: "var(--ink)" }}>
-                Clinician Override Audit Log (SQLite Persistent)
+          {/* Right: FCFS Order (Open Baseline Comparison) */}
+          <section data-dash-card className="col-span-12 lg:col-span-6 lg:pl-2">
+            <div className="flex items-baseline justify-between mb-3 pb-2 border-b" style={{ borderColor: "var(--line)" }}>
+              <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
+                First-Come, First-Served (FCFS)
               </h2>
-              {overrides.length === 0 ? (
-                <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-                  No overrides recorded yet. Unlock Clinician PIN in the header and use /triage to override any visit decision.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {overrides.map((o) => (
-                    <div
-                      key={o.timestamp + o.visit_id + o.override_level}
-                      className="rounded-lg border px-4 py-3 text-xs flex flex-wrap justify-between gap-2"
-                      style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
-                    >
-                      <span>
-                        <strong>{o.visit_id}</strong>: {o.original_level} → <strong>{o.override_level}</strong> ({o.override_department || "ABSTAIN"})
-                      </span>
-                      <span style={{ color: "var(--muted)" }}>
-                        &ldquo;{o.reason}&rdquo; — {o.clinician_name} ({o.timestamp})
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Arrival token order
+              </span>
             </div>
+
+            {loading ? (
+              <p className="type-14" style={{ color: "var(--muted)" }}>Loading queue…</p>
+            ) : (
+              <div className="flex flex-col">
+                {fcfsQueue.map((item, idx) => (
+                  <article
+                    key={item.visit_id}
+                    className="border-b py-4 flex flex-col gap-1.5"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-heading font-semibold text-sm" style={{ color: "var(--ink)" }}>
+                          FCFS #{idx + 1}
+                        </span>
+                        <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
+                          Token #{item.token_no}
+                        </span>
+                      </div>
+                      <LevelBadge level={item.triage_level} size="sm" />
+                    </div>
+                    <div className="text-xs" style={{ color: "var(--ink)" }}>
+                      <strong>{item.age_years}y {item.sex}</strong> · {item.arrival_mode}
+                    </div>
+                    <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
+                      {item.chief_complaint || "(blank complaint)"}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
+
+          <div className="col-span-12 pt-2 text-xs flex justify-end">
+            <Link to="/rules" className="no-underline font-medium" style={{ color: "var(--muted)" }}>
+              View clinical override audit log &amp; escalation rules →
+            </Link>
+          </div>
         </div>
       </div>
     </main>
