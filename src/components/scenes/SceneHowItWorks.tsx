@@ -1,29 +1,33 @@
-import { Droplets, Languages, Gauge, Scale } from "lucide-react";
+import { Droplets, Languages, Layers, Scale } from "lucide-react";
 
 const STEPS = [
   {
     num: "01",
-    title: "Clean vitals",
+    title: "Vitals Sanitization",
     icon: Droplets,
-    detail: "0 → NaN, °F → °C conversion, swapped SBP/DBP recovery, and age plausibility checks with explicit nurse warnings.",
+    stat: "0/0 · °F · Swapped BP",
+    detail: "Automatically detects implausible readings, converts Fahrenheit to Celsius, and swaps inverted systolic/diastolic pairs with explicit nurse alerts.",
   },
   {
     num: "02",
-    title: "Read complaint",
+    title: "Multilingual & Voice NLP",
     icon: Languages,
-    detail: "Devanagari transliteration, shorthand expansion (c/o, x3d), negation tagging, and Hinglish/Indic symptom lexicons.",
+    stat: "11 Indian Languages",
+    detail: "Devanagari transliteration, clinical shorthand expansion, negation scoping, and voice-assisted intake parsed via Whisper/Groq/NIM or offline regex.",
   },
   {
     num: "03",
-    title: "Estimate risk",
-    icon: Gauge,
-    detail: "Stacked TF-IDF linear experts + HistGradientBoosting calibrated via isotonic regression across 5 levels and 30 red flags.",
+    title: "5-Fold Stacked Ensemble",
+    icon: Layers,
+    stat: "TF-IDF + SVD(64) + HGB",
+    detail: "Combines tuned per-code linear red-flag models with HistGradientBoosting and IsotonicRegression calibration trained on 21,455 clinical visits.",
   },
   {
     num: "04",
-    title: "Cost-aware decision",
+    title: "Asymmetric Cost & Surge",
     icon: Scale,
-    detail: "Minimizes asymmetric clinical cost (20× missed emergency penalty) with ABSTAIN routing when evidence is insufficient.",
+    stat: "20× Missed Penalty · ABSTAIN",
+    detail: "Selects optimal urgency minimizing expected clinical harm, routes uncertain visits to ABSTAIN, and resolves multi-patient simultaneous waves.",
   },
 ];
 
@@ -37,9 +41,9 @@ export function SceneHowItWorks() {
     >
       <div className="tg-container">
         <div className="tg-grid">
-          <div className="col-span-12 lg:col-span-9 flex flex-col gap-4 pb-4">
-            <span className="type-14 font-medium uppercase tracking-wider" style={{ color: "var(--muted)" }}>
-              04 · How It Works
+          <div className="col-span-12 lg:col-span-9 flex flex-col gap-4 pb-6">
+            <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
+              04 · Hybrid Clinical Architecture
             </span>
             <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               Four deterministic and ML stages under 200 ms.
@@ -54,15 +58,18 @@ export function SceneHowItWorks() {
                   <article
                     key={step.num}
                     data-how-step
-                    className="tg-card p-8 md:w-[360px] md:shrink-0 flex flex-col justify-between gap-6"
+                    className="tg-card tg-brass-frame p-8 md:w-[380px] md:shrink-0 flex flex-col justify-between gap-8"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="type-14 font-semibold" style={{ color: "var(--accent)" }}>
-                        STEP {step.num}
+                    <div className="flex items-center justify-between border-b pb-4" style={{ borderColor: "var(--line)" }}>
+                      <span className="text-xs font-mono font-semibold" style={{ color: "var(--accent)" }}>
+                        STAGE {step.num}
                       </span>
-                      <Icon size={20} strokeWidth={1.75} style={{ color: "var(--ink)" }} aria-hidden="true" />
+                      <Icon size={18} strokeWidth={1.75} style={{ color: "var(--ink)" }} aria-hidden="true" />
                     </div>
                     <div className="flex flex-col gap-3">
+                      <span className="text-xs font-mono" style={{ color: "var(--olive)" }}>
+                        {step.stat}
+                      </span>
                       <h3 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                         {step.title}
                       </h3>
