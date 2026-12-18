@@ -275,8 +275,11 @@ class TriageService:
         self.repo = TriageRepository(db_path)
         self.override_log_path = models_dir / "override_log.jsonl"
         self.engine: TriageEngine | None = None
+        self._engine_lock = threading.Lock()
         self._event_cond = threading.Condition()
         self.queue_version = 1
+        self._queue_seeded = False
+        self._metrics_cache: tuple[tuple[int, int], dict[str, Any]] | None = None
 
     def _notify_queue_changed(self) -> None:
         with self._event_cond:
@@ -291,10 +294,12 @@ class TriageService:
 
     def get_engine(self) -> TriageEngine:
         if self.engine is None:
-            bundle_path = self.models_dir / "triage_bundle.joblib"
-            if not bundle_path.exists():
-                raise RuntimeError(f"Trained model bundle not found at {bundle_path}. Run FULL_CODE/src/train.py first.")
-            self.engine = TriageEngine.load(bundle_path)
+            with self._engine_lock:
+                if self.engine is None:
+                    bundle_path = self.models_dir / "triage_bundle.joblib"
+                    if not bundle_path.exists():
+                        raise RuntimeError(f"Trained model bundle not found at {bundle_path}. Run FULL_CODE/src/train.py first.")
+                    self.engine = TriageEngine.load(bundle_path)
         return self.engine
 
     @property
@@ -302,7 +307,10 @@ class TriageService:
         return len(self.repo.list_waiting())
 
     def seed_initial_queue(self, count: int = 12, force: bool = False) -> None:
+        if not force and self._queue_seeded:
+            return
         if not force and self.repo.count_all_visits() > 0:
+            self._queue_seeded = True
             return
         test_csv = self.data_dir / "intake_test.csv"
         if not test_csv.exists():
@@ -517,8 +525,10 @@ class TriageService:
         return sorted(items, key=lambda x: x.get("token_no", 0))
 
     def reseed_queue(self, count: int) -> int:
+        self._queue_seeded = False
         self.repo.clear_queue()
         self.seed_initial_queue(count, force=True)
+        self._queue_seeded = True
         return len(self.repo.list_waiting())
 
     def complete_visit(self, visit_id: str) -> bool:
@@ -615,10 +625,16 @@ class TriageService:
         metrics_path = self.models_dir / "val_metrics.json"
         if not metrics_path.exists():
             raise FileNotFoundError("Validation metrics not found. Run train.py first.")
+        sim_path = self.models_dir / "queue_simulation.json"
+        m_mtime = metrics_path.stat().st_mtime_ns
+        s_mtime = sim_path.stat().st_mtime_ns if sim_path.exists() else 0
+        cache_key = (m_mtime, s_mtime)
+        if self._metrics_cache is not None and self._metrics_cache[0] == cache_key:
+            return self._metrics_cache[1]
+
         with open(metrics_path, encoding="utf-8") as f:
             metrics = json.load(f)
 
-        sim_path = self.models_dir / "queue_simulation.json"
         sim = None
         if sim_path.exists():
             with open(sim_path, encoding="utf-8") as f:
@@ -629,9 +645,12 @@ class TriageService:
             except Exception:
                 sim = None
 
-        return {
+        payload = {
             "validation_metrics": metrics,
             "baseline_train_reference": BASELINE_TRAIN_REFERENCE,
             "queue_simulation": sim,
             "disclaimer": DISCLAIMER,
         }
+        s_mtime_after = sim_path.stat().st_mtime_ns if sim_path.exists() else 0
+        self._metrics_cache = ((m_mtime, s_mtime_after), payload)
+        return payload
