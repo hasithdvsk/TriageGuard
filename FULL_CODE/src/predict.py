@@ -140,7 +140,7 @@ class TriageEngine:
         self._rf_w_t = np.vstack(rf_weights).T if rf_weights else None
         self._rf_b = np.array(rf_biases, dtype=float) if rf_biases else None
 
-        # Precompute linear feature names & block-sliced weights to avoid sparse hstack on hot paths
+        # Precompute linear feature names & contiguous weight blocks for low-latency inference
         word_names = [f"word: {w}" for w in self.tfidf_word.get_feature_names_out()]
         tab_names = [f"vital: {t}" for t in self.tab_cols]
         self._nw = len(word_names)
@@ -152,18 +152,43 @@ class TriageEngine:
         self._scale_mean = getattr(self.tab_scaler, "mean_", None)
         self._scale_std = getattr(self.tab_scaler, "scale_", None)
         self._has_fast_scaler = self._imp_stats is not None and self._scale_std is not None
-        self._svd_comp_t = self.svd.components_.T if hasattr(self.svd, "components_") else None
-        self._lr_lvl_wt = self.lr_level.coef_.T if hasattr(self.lr_level, "coef_") else None
+        self._svd_blocks = self._split_blocks(self.svd.components_.T, include_tab=False) if hasattr(self.svd, "components_") else None
+        self._lvl_blocks = self._split_blocks(self.lr_level.coef_.T) if hasattr(self.lr_level, "coef_") else None
         self._lr_lvl_b = self.lr_level.intercept_ if hasattr(self.lr_level, "intercept_") else None
-        self._lr_em_w = self.lr_emerg.coef_[0] if hasattr(self.lr_emerg, "coef_") else None
+        self._em_blocks = self._split_blocks(self.lr_emerg.coef_[0]) if hasattr(self.lr_emerg, "coef_") else None
         self._lr_em_b = float(self.lr_emerg.intercept_[0]) if hasattr(self.lr_emerg, "intercept_") else 0.0
-        self._lr_dept_wt = self.lr_dept.coef_.T if hasattr(self.lr_dept, "coef_") else None
+        self._dept_blocks = self._split_blocks(self.lr_dept.coef_.T) if hasattr(self.lr_dept, "coef_") else None
         self._lr_dept_b = self.lr_dept.intercept_ if hasattr(self.lr_dept, "intercept_") else None
+        self._rf_blocks = self._split_blocks(self._rf_w_t) if self._rf_w_t is not None else None
 
-    def _linear_dot(self, Xw: Any, Xc: Any, X_tab_scaled: np.ndarray, wt: np.ndarray) -> np.ndarray:
-        """Compute [Xw, Xc, X_tab_scaled] @ wt without allocating concatenated sparse matrices."""
+    def _split_blocks(self, wt: np.ndarray, include_tab: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """Split a stacked linear weight matrix into contiguous (word, char, tab) blocks."""
         nw, nc = self._nw, self._nc
-        return np.asarray(Xw @ wt[:nw]) + np.asarray(Xc @ wt[nw:nw + nc]) + (X_tab_scaled @ wt[nw + nc:])
+        w_blk = np.ascontiguousarray(wt[:nw])
+        c_blk = np.ascontiguousarray(wt[nw:nw + nc])
+        t_blk = np.ascontiguousarray(wt[nw + nc:]) if include_tab else None
+        return w_blk, c_blk, t_blk
+
+    @staticmethod
+    def _block_dot(
+        Xw: Any,
+        Xc: Any,
+        X_tab_scaled: np.ndarray | None,
+        blocks: tuple[np.ndarray, np.ndarray, np.ndarray | None],
+    ) -> np.ndarray:
+        """Compute [Xw, Xc, X_tab_scaled] @ wt quickly, using direct index gather for 1-row inputs."""
+        w_blk, c_blk, t_blk = blocks
+        if Xw.shape[0] == 1:
+            out = (Xw.data @ w_blk[Xw.indices]) if Xw.nnz else np.zeros(w_blk.shape[1:] or (), dtype=float)
+            if Xc.nnz:
+                out = out + (Xc.data @ c_blk[Xc.indices])
+            out = np.atleast_2d(out) if w_blk.ndim == 2 else np.atleast_1d(out)
+        else:
+            out = np.asarray(Xw @ w_blk) + np.asarray(Xc @ c_blk)
+        if t_blk is not None and X_tab_scaled is not None:
+            tab_contrib = X_tab_scaled @ t_blk
+            out = out + (tab_contrib.ravel() if w_blk.ndim == 1 else tab_contrib)
+        return out
 
     @classmethod
     def load(cls, path=None) -> "TriageEngine":
@@ -207,8 +232,8 @@ class TriageEngine:
         else:
             X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab[self.tab_cols]))
 
-        if self._lr_lvl_wt is not None and self._lr_lvl_b is not None:
-            lvl_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_lvl_wt) + self._lr_lvl_b
+        if self._lvl_blocks is not None and self._lr_lvl_b is not None:
+            lvl_logits = self._block_dot(Xw, Xc, X_tab_scaled, self._lvl_blocks) + self._lr_lvl_b
             lvl_logits -= lvl_logits.max(axis=1, keepdims=True)
             lvl_exp = np.exp(lvl_logits)
             p_lr_lvl = lvl_exp / lvl_exp.sum(axis=1, keepdims=True)
@@ -216,21 +241,21 @@ class TriageEngine:
             X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
             p_lr_lvl = self.lr_level.predict_proba(X_lin)
 
-        if self._lr_em_w is not None:
-            em_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_em_w).reshape(-1, 1) + self._lr_em_b
+        if self._em_blocks is not None:
+            em_logits = self._block_dot(Xw, Xc, X_tab_scaled, self._em_blocks).reshape(-1, 1) + self._lr_em_b
             p_lr_em = 1.0 / (1.0 + np.exp(-np.clip(em_logits, -30.0, 30.0)))
         else:
             X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
             p_lr_em = self.lr_emerg.predict_proba(X_lin)[:, 1:2]
 
-        if self._svd_comp_t is not None:
-            svd_feats = np.asarray(Xw @ self._svd_comp_t[:self._nw]) + np.asarray(Xc @ self._svd_comp_t[self._nw:])
+        if self._svd_blocks is not None:
+            svd_feats = self._block_dot(Xw, Xc, None, self._svd_blocks)
         else:
             svd_feats = self.svd.transform(hstack([Xw, Xc]).tocsr())
 
         rf_probs = np.zeros((len(df), len(RED_FLAG_CODES)), dtype=float)
-        if self._rf_w_t is not None and self._rf_b is not None:
-            logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._rf_w_t) + self._rf_b
+        if self._rf_blocks is not None and self._rf_b is not None:
+            logits = self._block_dot(Xw, Xc, X_tab_scaled, self._rf_blocks) + self._rf_b
             rf_probs[:, self._rf_active_idx] = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
         else:
             X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
@@ -262,7 +287,9 @@ class TriageEngine:
         candidates.sort(key=lambda x: -x[0])
         return [{"feature": feat, "weight": round(val, 3)} for val, feat in candidates[:top_k]]
 
-    def predict_batch(self, df: pd.DataFrame, return_details: bool = False):
+    def predict_batch(
+        self, df: pd.DataFrame, return_details: bool = False
+    ) -> pd.DataFrame | tuple[pd.DataFrame, list[dict[str, Any]]]:
         X_tab, meta_df, Xw, Xc, X_tab_scaled, X_meta, rf_probs = self._transform_meta(df)
 
         # Uncalibrated HGB probs -> isotonic calibrated probs
@@ -293,8 +320,8 @@ class TriageEngine:
 
         # Department probabilities
         dept_classes = list(self.lr_dept.classes_)
-        if self._lr_dept_wt is not None and self._lr_dept_b is not None:
-            dept_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_dept_wt) + self._lr_dept_b
+        if self._dept_blocks is not None and self._lr_dept_b is not None:
+            dept_logits = self._block_dot(Xw, Xc, X_tab_scaled, self._dept_blocks) + self._lr_dept_b
             dept_best_idx = np.argmax(dept_logits, axis=1)
         else:
             dept_probs = self.lr_dept.predict_proba(hstack([Xw, Xc, X_tab_scaled]).tocsr())

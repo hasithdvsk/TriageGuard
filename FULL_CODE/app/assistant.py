@@ -9,7 +9,8 @@ from FULL_CODE.src.text_norm import normalize_text
 
 from .providers import generate_grounded_reply
 from .schemas import ChatRequest, IntakeVisit
-from .service import TriageService, _RF_DEFS
+from .service import TriageService
+from .triage_helpers import _RF_DEFS
 
 _HINGLISH_CUES = {
     "seene", "dard", "saans", "bukhar", "bukhaar", "ghabrahat", "chakkar", "pasina",

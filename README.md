@@ -4,6 +4,9 @@
 
 TriageGuard is a hybrid **deterministic clinical rules + calibrated ML + expected-cost minimization** OPD triage system with a FastAPI backend and a GSAP-choreographed clinician-assist web interface.
 
+- **Live Frontend (Vercel):** https://triageguard1.vercel.app/
+- **Live Backend API (Render):** https://triageguard-7iy6.onrender.com/ (`/health`)
+
 ---
 
 ## Repository Layout
@@ -13,8 +16,9 @@ TriageGuard/
 ├── .github/workflows/ci.yml      # Automated pytest + frontend build + layout CI checks
 ├── README.md                     # Setup, architecture, metrics, security, AI & originality declarations
 ├── .env.example                  # Sample environment variables (copy to .env locally; never commit .env)
-├── .gitignore                    # Excludes data/, models/, .env, .venv/, node_modules/, dist/
-├── pyproject.toml                # Project metadata and pytest configuration
+├── .gitignore                    # Excludes data/, models/, .env*, *.db, .venv/, node_modules/, dist/
+├── pyproject.toml                # Project metadata, pytest and ruff configuration
+├── render.yaml                   # Render Python web service Blueprint for FastAPI backend
 ├── submission/
 │   └── H1_predictions.csv        # Validated 8,872-row test submission (committed)
 └── FULL_CODE/
@@ -28,7 +32,7 @@ TriageGuard/
     │   ├── text_norm.py          # Multilingual/Hinglish/Devanagari translit, shorthand, negation, lexicons
     │   ├── features.py           # Shock index, age-adjusted HR ratios, missingness & interaction features
     │   ├── rules.py              # Primer §3 & §8 hard-coded escalation rules (never downgrade)
-    │   ├── train.py              # Temporal validation, 4-fold OOF stacking, isotonic calibration, tuning
+    │   ├── train.py              # Temporal validation, 5-fold OOF stacking, isotonic calibration, tuning
     │   ├── predict.py            # Expected-cost argmin decision layer + TriageEngine (<200 ms)
     │   ├── rules_fallback.py     # Deterministic clinical-rules + lexicon fallback when bundle is absent
     │   ├── validator.py          # Submission validator mirroring evaluate.py format checks
@@ -39,10 +43,11 @@ TriageGuard/
     │   ├── db.py                 # Parameterized SQLite repository (queue visits + override audit log)
     │   ├── schema.sql            # Tracked SQLite database schema (DB files stay in gitignored models/)
     │   ├── schemas.py            # Pydantic request validation (types, bounds, lengths, enums)
-    │   ├── service.py            # Pure triage/queue/retriage/SLA/override service logic
+    │   ├── service.py            # Triage, queue, retriage, SLA & override service orchestration
+    │   ├── triage_helpers.py     # Clinical presets, benchmark constants, red-flag evidence & sort keys
     │   ├── assistant.py          # Multilingual voice & chat router (11 Indian languages) + intake parser
     │   ├── providers.py          # Optional free-tier Groq (Whisper STT + Llama), NVIDIA NIM & Gemini clients
-    │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + PWA (+ package-lock.json)
+    │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + PWA (+ vercel.json, package-lock.json)
     │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
     └── tests/                    # Unit, security/validation & FastAPI integration tests
         ├── test_api.py           # Service logic, endpoint contracts, input validation & CORS checks
@@ -54,8 +59,8 @@ TriageGuard/
 
 ### Separation of Responsibilities
 - **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict Pydantic request validation, SPA serving, and clinician UI.
-- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,rules_fallback,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, fallback triage engine, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
-- **Data + AI (`FULL_CODE/app/{db,providers}.py`, `FULL_CODE/app/schema.sql`, `FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Parameterized SQLite persistence (tracked `schema.sql`, gitignored `.db`), optional free-tier LLM clients, feature engineering, 4-fold OOF stacked models, isotonic calibration, and expected-cost optimization.
+- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/triage_helpers.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,rules_fallback,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, fallback triage engine, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
+- **Data + AI (`FULL_CODE/app/{db,providers}.py`, `FULL_CODE/app/schema.sql`, `FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Parameterized SQLite persistence (tracked `schema.sql`, gitignored `.db`), optional free-tier LLM clients, feature engineering, 5-fold OOF stacked models, isotonic calibration, and expected-cost optimization.
 - **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS/auth, submission-format, and API integration checks.
 
 ---
@@ -82,7 +87,7 @@ Copy `.env.example` to `.env` if you need to override defaults (`.env` is exclud
 | `TRIAGEGUARD_HOST` | `127.0.0.1` | FastAPI bind host |
 | `TRIAGEGUARD_PORT` | `8000` | FastAPI bind port |
 | `TRIAGEGUARD_DEBUG` | `false` | Enables/disables FastAPI debug mode (`false` in production) |
-| `TRIAGEGUARD_CORS_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173` | Comma-separated allowed CORS origins (never wildcard `*`) |
+| `TRIAGEGUARD_CORS_ORIGINS` | `https://triageguard1.vercel.app,https://triage-guard-seven.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173` | Comma-separated allowed CORS origins (never wildcard `*`) |
 | `TRIAGEGUARD_AUTH_REQUIRED` | `true` | Enforce clinician PIN token on overrides & queue mutations |
 | `TRIAGEGUARD_CLINICIAN_PIN` | `2026` | Demo PIN for `/auth/login` (override in `.env`) |
 | `TRIAGEGUARD_SESSION_SECRET` | `triageguard-local-dev-secret` | HMAC signing secret for 12-hour clinician tokens (override in `.env`) |

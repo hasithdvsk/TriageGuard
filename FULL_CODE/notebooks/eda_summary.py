@@ -6,7 +6,7 @@ import pandas as pd
 from FULL_CODE.src.config import DATA_DIR
 
 
-def main():
+def main() -> None:
     tr = pd.read_csv(DATA_DIR / "intake_train.csv")
     lb = pd.read_csv(DATA_DIR / "train_labels.csv")
     te = pd.read_csv(DATA_DIR / "intake_test.csv")

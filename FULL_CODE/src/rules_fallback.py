@@ -188,7 +188,9 @@ class RuleFallbackEngine:
         }
         return row_tuple, detail
 
-    def predict_batch(self, df: pd.DataFrame, return_details: bool = False):
+    def predict_batch(
+        self, df: pd.DataFrame, return_details: bool = False
+    ) -> pd.DataFrame | tuple[pd.DataFrame, list[dict[str, Any]]]:
         """Run deterministic clinical-rules + lexicon fallback prediction for a dataframe."""
         X_tab, meta_df, _, _ = build_features(df)
         visit_ids = (

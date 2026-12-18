@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -51,7 +52,7 @@ service = TriageService()
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Warm up the triage engine and seed the persistent SQLite OPD queue on startup."""
     try:
         service.get_engine()
@@ -259,7 +260,7 @@ def get_queue(
 def stream_queue_events(once: bool = Query(default=False)) -> StreamingResponse:
     """Server-Sent Events endpoint pushing live queue updates to connected dashboards."""
 
-    def event_gen():
+    def event_gen() -> Iterator[str]:
         last_ver = service.queue_version
         yield f"data: {json.dumps({'queue_version': last_ver, 'event': 'connected'})}\n\n"
         if once:

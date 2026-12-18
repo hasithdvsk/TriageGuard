@@ -337,7 +337,7 @@ def _calibration_bins(y_true_emerg: np.ndarray, p_pred_emerg: np.ndarray, n_bins
     return out
 
 
-def run_training():
+def run_training() -> None:
     t0 = time.time()
     print("Loading training data...")
     intake = pd.read_csv(DATA_DIR / "intake_train.csv", encoding="utf-8")
