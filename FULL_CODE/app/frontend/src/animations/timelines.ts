@@ -31,7 +31,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
       }
       const tl = gsap.timeline();
       if (beam) {
-        tl.from(beam, { opacity: 0, scaleY: 0.7, duration: 0.9, ease: ANIM_CONFIG.easeHero }, 0);
+        tl.from(beam, { opacity: 0, scaleY: 0.75, duration: 0.45, ease: ANIM_CONFIG.easeHero }, 0);
       }
       if (heading) {
         const split = new SplitText(heading, { type: "lines", mask: "lines" });
@@ -66,16 +66,16 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
         tl.from(
           frames,
           {
-            x: 36,
-            y: 22,
+            x: 24,
+            y: 16,
             opacity: 0,
-            scale: 0.94,
-            duration: 0.75,
-            stagger: 0.08,
+            scale: 0.96,
+            duration: 0.42,
+            stagger: 0.05,
             ease: ANIM_CONFIG.easeHero,
             clearProps: "transform,opacity",
           },
-          0.15
+          0.08
         );
         // Subtle ambient float on the outer architectural frames
         gsap.to(frames, {
@@ -446,9 +446,9 @@ export function buildDashboardTimeline(root: HTMLElement): gsap.MatchMedia {
       const tl = gsap.timeline();
       if (header) {
         tl.from(header, {
-          y: 16,
+          y: 12,
           opacity: 0,
-          duration: 0.45,
+          duration: 0.22,
           ease: ANIM_CONFIG.easePrimary,
           clearProps: "transform,opacity",
         });
@@ -457,15 +457,15 @@ export function buildDashboardTimeline(root: HTMLElement): gsap.MatchMedia {
         tl.from(
           cards,
           {
-            y: 20,
+            y: 14,
             opacity: 0,
-            scale: 0.985,
-            duration: 0.5,
-            stagger: 0.055,
+            scale: 0.99,
+            duration: 0.26,
+            stagger: 0.025,
             ease: ANIM_CONFIG.easePrimary,
             clearProps: "transform,opacity",
           },
-          "-=0.25"
+          "-=0.16"
         );
       }
       if (bars.length) {
@@ -474,12 +474,12 @@ export function buildDashboardTimeline(root: HTMLElement): gsap.MatchMedia {
           {
             scaleX: 0,
             transformOrigin: "left center",
-            duration: 0.75,
-            stagger: 0.12,
+            duration: 0.36,
+            stagger: 0.06,
             ease: ANIM_CONFIG.easeHero,
             clearProps: "transform",
           },
-          "-=0.25"
+          "-=0.2"
         );
       }
       if (svgLine && typeof svgLine.getTotalLength === "function") {
@@ -487,8 +487,8 @@ export function buildDashboardTimeline(root: HTMLElement): gsap.MatchMedia {
         gsap.set(svgLine, { strokeDasharray: len, strokeDashoffset: len });
         tl.to(
           svgLine,
-          { strokeDashoffset: 0, duration: 0.9, ease: ANIM_CONFIG.easePrimary, clearProps: "strokeDasharray,strokeDashoffset" },
-          "-=0.4"
+          { strokeDashoffset: 0, duration: 0.42, ease: ANIM_CONFIG.easePrimary, clearProps: "strokeDasharray,strokeDashoffset" },
+          "-=0.28"
         );
       }
     }
@@ -512,8 +512,8 @@ export function animateRevealElement(el: HTMLElement | null): gsap.MatchMedia | 
       }
       gsap.fromTo(
         el,
-        { opacity: 0, y: 14, scale: 0.985 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.35, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" }
+        { opacity: 0, y: 10, scale: 0.99 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" }
       );
     }
   );

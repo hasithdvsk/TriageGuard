@@ -29,6 +29,8 @@ class TriageRepository:
     def _init_schema(self) -> None:
         sql = SCHEMA_PATH.read_text(encoding="utf-8")
         with self._lock, self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.executescript(sql)
 
     def next_token(self) -> int:
