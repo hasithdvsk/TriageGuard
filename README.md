@@ -11,7 +11,7 @@ TriageGuard is a hybrid **deterministic clinical rules + calibrated ML + expecte
 ```text
 TriageGuard/
 ├── README.md                     # Setup, architecture, metrics, safety, runbook
-├── .gitignore                    # Excludes data/, models/, .env, .venv/, node_modules/
+├── .gitignore                    # Excludes data/, models/, .env, .venv/, node_modules/, dist/
 ├── submission/
 │   └── H1_predictions.csv        # Validated 8,872-row test submission (committed)
 └── FULL_CODE/
@@ -30,9 +30,9 @@ TriageGuard/
     │   └── queue_sim.py          # Stretch goal: 2-doctor FCFS vs Priority queue simulation
     ├── app/
     │   ├── main.py               # FastAPI server (/triage, /triage/batch, /queue, /override, /metrics)
-    │   └── static/               # GSAP-animated clinician-assist UI (index.html, styles.css, app.js)
-    └── tests/
-        └── test_triage.py        # Unit & FastAPI integration tests
+    │   ├── frontend/             # React + TypeScript + Vite + Tailwind + GSAP + Lenis UI
+    │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
+    └── tests/                    # Unit & FastAPI integration tests (test_triage, test_api, etc.)
 ```
 
 ---
@@ -70,18 +70,27 @@ python -m src.validator
 
 ### 5. Run the Stretch Simulation, CLI Demo & Tests
 ```bash
+# From repository root (TriageGuard/):
+python -m pytest FULL_CODE/tests -v
+
+# From FULL_CODE/:
 cd FULL_CODE
 python -c "from src.queue_sim import run_and_save_simulation; print(run_and_save_simulation())"
-pytest tests/test_triage.py -v
 python demo_script.py
 ```
 
-### 6. Run the Web Application Locally
-From the repository root (`TriageGuard/`):
+### 6. Build Frontend & Run the Web Application Locally
+Build the React/GSAP frontend once (served automatically by FastAPI from `FULL_CODE/app/frontend/dist`):
+```bash
+cd FULL_CODE/app/frontend
+npm install
+npm run build
+```
+Then from the repository root (`TriageGuard/`):
 ```bash
 uvicorn FULL_CODE.app.main:app --host 127.0.0.1 --port 8000
 ```
-Open **http://localhost:8000** in your browser.
+Open **http://127.0.0.1:8000** in your browser.
 
 ---
 
