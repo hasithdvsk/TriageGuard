@@ -312,54 +312,44 @@ export function TriagePage() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {presets.length > 0 && (
+                <select
+                  aria-label="Load clinical test case preset"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const hit = presets.find((p) => p.label === e.target.value);
+                    if (hit) applyPreset(hit.record);
+                  }}
+                  className="rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer"
+                  style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }}
+                >
+                  <option value="" disabled>
+                    Load test case…
+                  </option>
+                  {presets.map((p) => (
+                    <option key={p.label} value={p.label}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
               <Link
                 to="/simultaneous"
-                className="rounded-full border px-3.5 py-1.5 text-xs font-medium no-underline"
-                style={{ backgroundColor: "var(--surface)", borderColor: "var(--olive)", color: "var(--ink)" }}
+                className="text-xs font-medium no-underline px-2 py-1"
+                style={{ color: "var(--accent)" }}
               >
                 Simultaneous Rush →
-              </Link>
-              <Link
-                to="/batch"
-                className="rounded-full border px-3.5 py-1.5 text-xs font-medium no-underline"
-                style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--muted)" }}
-              >
-                Batch CSV →
               </Link>
             </div>
           </div>
 
-          {/* Preset chips */}
-              {presets.length > 0 && (
-                <div className="col-span-12 flex flex-wrap items-center gap-2">
-                  <span className="type-14 font-medium mr-1" style={{ color: "var(--muted)" }}>
-                    Test presets:
-                  </span>
-                  {presets.map((p) => (
-                    <button
-                      key={p.label}
-                      type="button"
-                      onClick={() => applyPreset(p.record)}
-                      className="rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
-                      style={{
-                        backgroundColor: "var(--surface)",
-                        borderColor: "var(--line)",
-                        color: "var(--ink)",
-                      }}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Left: Intake Form */}
-              <section data-dash-card className="col-span-12 lg:col-span-6">
-                <form onSubmit={handleSubmit} className="tg-card p-6 flex flex-col gap-5">
+          {/* Left: Intake Form (Open Split Canvas, No Box Borders) */}
+              <section data-dash-card className="col-span-12 lg:col-span-6 lg:border-r lg:pr-8" style={{ borderColor: "var(--line)" }}>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-5">
                   <div className="flex items-center justify-between">
                     <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                      Intake Form
+                      Patient Intake
                     </h2>
                     <button
                       type="button"
@@ -370,13 +360,13 @@ export function TriagePage() {
                       className="text-xs font-medium underline bg-transparent border-0 cursor-pointer"
                       style={{ color: "var(--muted)" }}
                     >
-                      Reset form
+                      Reset
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
                     <label className="flex flex-col gap-1.5 type-14">
-                      <span style={{ color: "var(--muted)" }}>Age (years)</span>
+                      <span className="whitespace-nowrap text-xs" style={{ color: "var(--muted)" }}>Age (years)</span>
                       <input
                         type="number"
                         min={0}
@@ -385,11 +375,11 @@ export function TriagePage() {
                         value={form.age_years}
                         onChange={(e) => setForm({ ...form, age_years: Number(e.target.value || 0) })}
                         className="rounded-lg border px-3 py-2 text-sm"
-                        style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
+                        style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
                       />
                     </label>
                     <label className="flex flex-col gap-1.5 type-14">
-                      <span style={{ color: "var(--muted)" }}>Age (months &lt;2y)</span>
+                      <span className="whitespace-nowrap text-xs" style={{ color: "var(--muted)" }}>Age (months &lt;2y)</span>
                       <input
                         type="number"
                         min={0}
@@ -398,16 +388,16 @@ export function TriagePage() {
                         value={form.age_months ?? ""}
                         onChange={(e) => setForm({ ...form, age_months: parseNum(e.target.value) })}
                         className="rounded-lg border px-3 py-2 text-sm"
-                        style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
+                        style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
                       />
                     </label>
                     <label className="flex flex-col gap-1.5 type-14">
-                      <span style={{ color: "var(--muted)" }}>Sex</span>
+                      <span className="whitespace-nowrap text-xs" style={{ color: "var(--muted)" }}>Sex</span>
                       <select
                         value={form.sex}
                         onChange={(e) => setForm({ ...form, sex: e.target.value })}
                         className="rounded-lg border px-3 py-2 text-sm"
-                        style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
+                        style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)", color: "var(--ink)" }}
                       >
                         <option value="M">Male</option>
                         <option value="F">Female</option>
@@ -446,9 +436,9 @@ export function TriagePage() {
                     </label>
                   </div>
 
-                  <div className="rounded-xl border p-4" style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}>
-                    <div className="type-14 font-medium mb-3" style={{ color: "var(--ink)" }}>
-                      Recorded vitals (0, °F, or swapped values are cleaned automatically)
+                  <div className="border-t pt-4" style={{ borderColor: "var(--line)" }}>
+                    <div className="text-xs font-medium mb-3" style={{ color: "var(--muted)" }}>
+                      Recorded vitals (0, °F, or swapped values clean automatically)
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                       {[
@@ -569,23 +559,23 @@ export function TriagePage() {
                 </form>
               </section>
 
-              {/* Right: Instant Result Card */}
-              <section data-dash-card className="col-span-12 lg:col-span-6">
+              {/* Right: Instant Result Panel (Borderless Split Canvas) */}
+              <section data-dash-card className="col-span-12 lg:col-span-6 lg:pl-4">
                 {!result ? (
-                  <div className="tg-card p-10 flex flex-col items-start gap-3">
-                    <Stethoscope size={24} style={{ color: "var(--accent)" }} aria-hidden="true" />
+                  <div className="pt-2 flex flex-col items-start gap-3">
+                    <Stethoscope size={22} style={{ color: "var(--accent)" }} aria-hidden="true" />
                     <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                      Awaiting patient intake
+                      Awaiting assessment
                     </h2>
-                    <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-                      Choose a preset, dictate via voice, or submit the form to inspect level, department, ML word/vital signals, red-flag evidence, and print an OPD token slip.
+                    <p className="type-14 m-0 max-w-md" style={{ color: "var(--muted)" }}>
+                      Submit intake vitals or load a sample case to review triage acuity, rule explanations, cleaned vitals, and clinician override controls.
                     </p>
                   </div>
                 ) : (
                   <div
                     ref={resultCardRef}
                     key={result.visit_id + String(result.inference_ms)}
-                    className="tg-card tg-brass-frame p-6 flex flex-col gap-5"
+                    className="flex flex-col gap-5"
                   >
                     {/* Prominent ABSTAIN Banner */}
                     {result.triage_level === "ABSTAIN" && (
@@ -666,10 +656,10 @@ export function TriagePage() {
                       </div>
                     </div>
 
-                    {/* Unified "Why this level?" Explanation Panel */}
+                    {/* Unified "Why this level?" Section */}
                     <div
-                      className="rounded-xl border p-4 space-y-3"
-                      style={{ borderColor: "var(--accent)", backgroundColor: "var(--bg)" }}
+                      className="border-b pb-4 space-y-2.5"
+                      style={{ borderColor: "var(--line)" }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--accent)" }}>
@@ -711,26 +701,20 @@ export function TriagePage() {
 
                     {/* Vitals Data-Quality Alerts */}
                     {result.data_quality_warnings.length > 0 && (
-                      <div className="rounded-xl border p-4" style={{ borderColor: "var(--l2)", backgroundColor: "var(--bg)" }}>
-                        <div className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--ink)" }}>
+                      <div className="border-b pb-4" style={{ borderColor: "var(--line)" }}>
+                        <div className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--brass)" }}>
                           Vitals Data-Quality Alerts
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <ul className="m-0 pl-4 space-y-1 text-xs" style={{ color: "var(--ink)" }}>
                           {result.data_quality_warnings.map((w) => (
-                            <span
-                              key={w}
-                              className="tg-badge"
-                              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--l2)", color: "var(--ink)" }}
-                            >
-                              {w}
-                            </span>
+                            <li key={w}>{w}</li>
                           ))}
-                        </div>
+                        </ul>
                       </div>
                     )}
 
-                    {/* Cleaned Vitals */}
-                    <div className="grid grid-cols-5 gap-2 text-center">
+                    {/* Cleaned Vitals Strip */}
+                    <div className="grid grid-cols-5 gap-3 py-3 border-b text-center" style={{ borderColor: "var(--line)" }}>
                       {[
                         {
                           k: "Clean BP",
@@ -744,7 +728,7 @@ export function TriagePage() {
                         { k: "SpO2 %", v: result.cleaned_vitals.spo2_pct != null ? `${Math.round(result.cleaned_vitals.spo2_pct)}%` : "—" },
                         { k: "Usable", v: `${result.cleaned_vitals.n_usable_vitals}/4` },
                       ].map((c) => (
-                        <div key={c.k} className="rounded-lg border p-2.5" style={{ borderColor: "var(--line)" }}>
+                        <div key={c.k}>
                           <div className="text-[11px]" style={{ color: "var(--muted)" }}>
                             {c.k}
                           </div>
@@ -787,12 +771,12 @@ export function TriagePage() {
                           No critical-vital escalation fired; expected-cost policy selected optimal level.
                         </p>
                       ) : (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex flex-col divide-y" style={{ borderColor: "var(--line)" }}>
                           {result.fired_rules.map((r) => (
                             <div
                               key={r.rule_id + r.reason}
-                              className="rounded-lg border px-3 py-2 text-xs"
-                              style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                              className="border-b py-2 text-xs"
+                              style={{ borderColor: "var(--line)" }}
                             >
                               <span className="font-mono font-semibold" style={{ color: "var(--accent)" }}>
                                 {r.rule_id}
@@ -815,9 +799,9 @@ export function TriagePage() {
                           No red-flag codes detected.
                         </p>
                       ) : (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex flex-col">
                           {result.red_flags_detail.map((rf) => (
-                            <div key={rf.code} className="rounded-lg border p-3" style={{ borderColor: "var(--line)" }}>
+                            <div key={rf.code} className="border-b py-2.5" style={{ borderColor: "var(--line)" }}>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-mono text-xs font-semibold" style={{ color: "var(--ink)" }}>
                                   {rf.code}
@@ -831,7 +815,7 @@ export function TriagePage() {
                               <div className="text-xs font-medium mt-1" style={{ color: "var(--accent)" }}>
                                 {rf.evidence}
                               </div>
-                              <div className="text-xs mt-1" style={{ color: "var(--muted)" }}>
+                              <div className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
                                 {rf.definition}
                               </div>
                             </div>

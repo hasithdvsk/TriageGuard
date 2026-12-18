@@ -141,7 +141,7 @@ export function BatchPage() {
           </label>
         </header>
 
-        <section data-dash-card className="tg-card p-6 flex flex-col gap-4">
+        <section data-dash-card className="flex flex-col gap-4 pb-6 border-b" style={{ borderColor: "var(--line)" }}>
           <textarea
             rows={7}
             value={csvText}
@@ -174,7 +174,7 @@ export function BatchPage() {
         </section>
 
         {batchResults.length > 0 && (
-          <section data-dash-card className="tg-card p-6 overflow-x-auto">
+          <section data-dash-card className="overflow-x-auto">
             <h2 className="type-24 font-heading mb-4" style={{ color: "var(--ink)" }}>
               Screened Visits ({batchResults.length})
             </h2>

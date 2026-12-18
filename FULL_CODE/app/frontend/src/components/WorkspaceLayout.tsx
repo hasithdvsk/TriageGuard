@@ -114,10 +114,10 @@ export function WorkspaceLayout({ children }: { children: ReactNode }) {
           ))}
 
           <div
-            className="mt-auto rounded-lg border p-3 text-[11px] leading-relaxed"
-            style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)", color: "var(--muted)" }}
+            className="mt-auto border-t pt-3 text-[11px] leading-relaxed"
+            style={{ borderColor: "var(--line)", color: "var(--muted)" }}
           >
-            Synthetic cohort demo. Clinical escalation rules always override model scores upward.
+            Synthetic cohort demo. Hard clinical rules always override model scores upward.
           </div>
         </aside>
 

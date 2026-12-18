@@ -1,20 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
-import { ShieldAlert } from "lucide-react";
 import { api, type MetricsPayload } from "../api/client";
 import { buildDashboardTimeline } from "../animations/timelines";
-import { LevelBadge } from "../components/LevelBadge";
-
-const ESCALATION_RULES = [
-  { id: "RULE_L1_SPO2_CRITICAL", level: 1, rule: "SpO2 < 85% (any age) → Level 1 Emergency/Casualty" },
-  { id: "RULE_L1_SBP_SHOCK", level: 1, rule: "Age ≥ 10y with SBP < 80 mmHg → Level 1 Shock" },
-  { id: "RULE_L1_PALS_HYPOTENSION", level: 1, rule: "Child < 10y with SBP < PALS limit (60 / 70 / 70 + 2×age) → Level 1" },
-  { id: "RULE_L1_CHILD_BRADYCARDIA", level: 1, rule: "Child < 8y with pulse < 60/min → Level 1" },
-  { id: "RULE_L2_SPO2_DANGER", level: 2, rule: "SpO2 85–91% → Level 2 Emergent" },
-  { id: "RULE_L2_INFANT_FEVER", level: 2, rule: "Infant < 3 months with temp ≥ 38.0 °C → Level 2 + RF_HIGH_FEVER_INFANT" },
-  { id: "RULE_L2_PREGNANCY_SEVERE_BP", level: 2, rule: "Pregnant with BP ≥ 160/110 mmHg → Level 2" },
-  { id: "RULE_L2_RED_FLAG_FLOOR", level: 2, rule: "Any detected red flag (cardiac, stroke, sepsis, snakebite, etc.) → ≤ Level 2 Emergency/Casualty" },
-];
 
 export function MetricsPage() {
   const [data, setData] = useState<MetricsPayload | null>(null);
@@ -115,10 +103,10 @@ export function MetricsPage() {
             </p>
           </div>
 
-          {/* KPI Strip */}
-          <div className="col-span-12 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {kpis.map((k) => (
-              <div key={k.label} data-dash-card className="tg-card p-4 flex flex-col gap-1">
+          {/* KPI Strip (Borderless Architectural Metrics Row) */}
+          <div data-dash-card className="col-span-12 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-5 pb-6 border-b" style={{ borderColor: "var(--line)" }}>
+            {kpis.map((k, idx) => (
+              <div key={k.label} className={`flex flex-col gap-1 ${idx < kpis.length - 1 ? "lg:border-r lg:pr-4" : ""}`} style={{ borderColor: "var(--line)" }}>
                 <span className="text-xs" style={{ color: "var(--muted)" }}>
                   {k.label}
                 </span>
@@ -133,8 +121,8 @@ export function MetricsPage() {
           </div>
 
           {/* Cost vs Always-4 Baseline */}
-          <section className="col-span-12 lg:col-span-6">
-            <div data-dash-card className="tg-card p-6 flex flex-col gap-4 h-full">
+          <section data-dash-card className="col-span-12 lg:col-span-6 lg:border-r lg:pr-8 pb-6 border-b" style={{ borderColor: "var(--line)" }}>
+            <div className="flex flex-col gap-4 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   Cost vs Always-Level-4 Baseline
@@ -197,8 +185,8 @@ export function MetricsPage() {
           </section>
 
           {/* Calibration Reliability Plot */}
-          <section className="col-span-12 lg:col-span-6">
-            <div data-dash-card className="tg-card p-6 flex flex-col gap-3 h-full">
+          <section data-dash-card className="col-span-12 lg:col-span-6 pb-6 border-b lg:pl-4" style={{ borderColor: "var(--line)" }}>
+            <div className="flex flex-col gap-3 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   Emergency Probability Calibration
@@ -226,8 +214,8 @@ export function MetricsPage() {
           </section>
 
           {/* Confusion Matrix */}
-          <section className="col-span-12 lg:col-span-7">
-            <div data-dash-card className="tg-card p-6 overflow-x-auto">
+          <section data-dash-card className="col-span-12 lg:col-span-7 lg:border-r lg:pr-8 pt-2" style={{ borderColor: "var(--line)" }}>
+            <div className="overflow-x-auto">
               <h2 className="type-24 font-heading mb-1" style={{ color: "var(--ink)" }}>
                 Confusion Matrix (True × Predicted)
               </h2>
@@ -278,8 +266,8 @@ export function MetricsPage() {
           </section>
 
           {/* Stretch Simulation */}
-          <section className="col-span-12 lg:col-span-5">
-            <div data-dash-card className="tg-card p-6 flex flex-col gap-4 h-full">
+          <section data-dash-card className="col-span-12 lg:col-span-5 lg:pl-4 pt-2">
+            <div className="flex flex-col gap-4 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   2-Doctor Wait-Time Stretch
@@ -289,30 +277,32 @@ export function MetricsPage() {
                 </p>
               </div>
               {sim ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border p-4" style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      Emergency wait cut
+                <div className="flex flex-col gap-4">
+                  <div className="grid grid-cols-2 gap-6 py-3 border-y" style={{ borderColor: "var(--line)" }}>
+                    <div>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        Emergency wait cut
+                      </div>
+                      <div className="type-40 font-heading" style={{ color: "var(--l4)" }}>
+                        -{sim.emergency_wait_reduction_pct}%
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        {sim.emergencies.fcfs.mean_min}m → {sim.emergencies.triage_priority.mean_min}m
+                      </div>
                     </div>
-                    <div className="type-40 font-heading" style={{ color: "var(--l4)" }}>
-                      -{sim.emergency_wait_reduction_pct}%
-                    </div>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      {sim.emergencies.fcfs.mean_min}m → {sim.emergencies.triage_priority.mean_min}m
+                    <div className="border-l pl-6" style={{ borderColor: "var(--line)" }}>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        Emergency P90 wait
+                      </div>
+                      <div className="type-40 font-heading" style={{ color: "var(--ink)" }}>
+                        {sim.emergencies.triage_priority.p90_min}m
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        FCFS P90: {sim.emergencies.fcfs.p90_min}m
+                      </div>
                     </div>
                   </div>
-                  <div className="rounded-xl border p-4" style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      Emergency P90 wait
-                    </div>
-                    <div className="type-40 font-heading" style={{ color: "var(--ink)" }}>
-                      {sim.emergencies.triage_priority.p90_min}m
-                    </div>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      FCFS P90: {sim.emergencies.fcfs.p90_min}m
-                    </div>
-                  </div>
-                  <div className="rounded-xl border p-4 col-span-2" style={{ borderColor: "var(--line)" }}>
+                  <div>
                     <div className="text-xs" style={{ color: "var(--muted)" }}>
                       Non-emergency mean wait ({sim.non_emergencies.fcfs.count.toLocaleString()} visits)
                     </div>
@@ -329,42 +319,11 @@ export function MetricsPage() {
             </div>
           </section>
 
-          {/* Mandatory Post-ML Escalation Rules */}
-          <section className="col-span-12">
-            <div data-dash-card className="tg-card p-6 flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />
-                  <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
-                    Mandatory Post-ML Escalation Rules (Primer §3 &amp; §8)
-                  </h2>
-                </div>
-                <span className="type-14" style={{ color: "var(--muted)" }}>
-                  Runs after ML · Escalates only, never downgrades · Uninformative + ≤1 vital → ABSTAIN
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {ESCALATION_RULES.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl border p-3.5 flex items-start justify-between gap-3"
-                    style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
-                  >
-                    <div className="space-y-1">
-                      <div className="text-xs font-mono font-semibold" style={{ color: "var(--accent)" }}>
-                        {item.id}
-                      </div>
-                      <div className="text-xs" style={{ color: "var(--ink)" }}>
-                        {item.rule}
-                      </div>
-                    </div>
-                    <LevelBadge level={item.level} size="sm" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
+          <div className="col-span-12 pt-4 border-t flex justify-end text-xs" style={{ borderColor: "var(--line)" }}>
+            <Link to="/rules" className="no-underline font-medium" style={{ color: "var(--accent)" }}>
+              Inspect all 8 mandatory escalation rules &amp; clinician override audit →
+            </Link>
+          </div>
         </div>
       </div>
     </main>
