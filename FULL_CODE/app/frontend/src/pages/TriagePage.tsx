@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
 import { LevelBadge } from "../components/LevelBadge";
+import { SPEECH_LANGUAGES, type SpeechLangCode, startSpeechCapture } from "../utils/speech";
 
 const OVERRIDE_REASONS = [
   "Visible respiratory distress / cyanosis",
@@ -120,7 +121,7 @@ export function TriagePage() {
   const [error, setError] = useState<string | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
-  const [dictateLang, setDictateLang] = useState<"en-IN" | "hi-IN" | "ta-IN" | "te-IN" | "mr-IN" | "bn-IN">("en-IN");
+  const [dictateLang, setDictateLang] = useState<SpeechLangCode>("en-IN");
   const recRef = useRef<{ stop: () => void } | null>(null);
 
   // Batch CSV state
@@ -168,75 +169,66 @@ export function TriagePage() {
       setDictating(false);
       return;
     }
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Ctor) {
-      setError("Browser speech recognition is unavailable; please type the chief complaint.");
-      return;
-    }
-    const rec = new Ctor();
-    rec.lang = dictateLang;
-    rec.interimResults = false;
-    rec.onresult = async (e) => {
-      const spoken = e.results?.[0]?.[0]?.transcript ?? "";
-      setDictating(false);
-      if (!spoken.trim()) return;
-      try {
-        const parsed = await api.parseIntakeVoice(spoken.trim(), dictateLang);
-        const h = parsed.hints;
-        setForm((prev) => ({
-          ...prev,
-          age_years: h.age_years ?? prev.age_years,
-          sex: h.sex ?? prev.sex,
-          pregnant: h.pregnant ?? prev.pregnant,
-          arrival_mode: h.arrival_mode ?? prev.arrival_mode,
-          bp_systolic: h.bp_systolic ?? prev.bp_systolic,
-          bp_diastolic: h.bp_diastolic ?? prev.bp_diastolic,
-          pulse_bpm: h.pulse_bpm ?? prev.pulse_bpm,
-          temp_c: h.temp_c ?? prev.temp_c,
-          spo2_pct: h.spo2_pct ?? prev.spo2_pct,
-          known_conditions: h.known_conditions ?? prev.known_conditions,
-          chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken.trim()}` : spoken.trim(),
-        }));
-        const filledFields = Object.keys(h);
-        setVoiceStatus(
-          filledFields.length > 0
-            ? `Auto-filled from speech: ${filledFields.join(", ")}`
-            : "Captured chief complaint via voice dictation."
-        );
-      } catch {
-        setForm((prev) => ({
-          ...prev,
-          chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken.trim()}` : spoken.trim(),
-        }));
-      }
-    };
-    rec.onerror = () => setDictating(false);
-    rec.onend = () => setDictating(false);
-    recRef.current = rec;
+
+    const chosenLang = dictateLang;
+    const langLabel = SPEECH_LANGUAGES.find((l) => l.code === chosenLang)?.label ?? chosenLang;
     setError(null);
-    setVoiceStatus(null);
+    setVoiceStatus(`Listening in ${langLabel}… Speak now.`);
     setDictating(true);
-    rec.start();
+
+    const session = startSpeechCapture({
+      lang: chosenLang,
+      onInterim: (partial) => {
+        setVoiceStatus(`Hearing (${langLabel}): "${partial}"`);
+      },
+      onFinal: async (spoken) => {
+        setDictating(false);
+        try {
+          const parsed = await api.parseIntakeVoice(spoken, chosenLang);
+          const h = parsed.hints;
+          setForm((prev) => ({
+            ...prev,
+            age_years: h.age_years ?? prev.age_years,
+            sex: h.sex ?? prev.sex,
+            pregnant: h.pregnant ?? prev.pregnant,
+            arrival_mode: h.arrival_mode ?? prev.arrival_mode,
+            bp_systolic: h.bp_systolic ?? prev.bp_systolic,
+            bp_diastolic: h.bp_diastolic ?? prev.bp_diastolic,
+            pulse_bpm: h.pulse_bpm ?? prev.pulse_bpm,
+            temp_c: h.temp_c ?? prev.temp_c,
+            spo2_pct: h.spo2_pct ?? prev.spo2_pct,
+            known_conditions: h.known_conditions ?? prev.known_conditions,
+            chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
+          }));
+          const filledFields = Object.keys(h);
+          setVoiceStatus(
+            filledFields.length > 0
+              ? `Auto-filled from ${langLabel} speech: ${filledFields.join(", ")}`
+              : `Captured ${langLabel} complaint via voice dictation.`
+          );
+        } catch {
+          setForm((prev) => ({
+            ...prev,
+            chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
+          }));
+        }
+      },
+      onError: (msg) => {
+        setDictating(false);
+        setVoiceStatus(null);
+        setError(msg);
+      },
+      onEnd: () => {
+        setDictating(false);
+      },
+    });
+
+    if (!session) {
+      setDictating(false);
+      setVoiceStatus(null);
+    } else {
+      recRef.current = session;
+    }
   }
 
   async function runTriage(payload: IntakePayload) {
@@ -646,16 +638,15 @@ export function TriagePage() {
                         <select
                           aria-label="Dictation language"
                           value={dictateLang}
-                          onChange={(e) => setDictateLang(e.target.value as typeof dictateLang)}
+                          onChange={(e) => setDictateLang(e.target.value as SpeechLangCode)}
                           className="rounded-lg border px-2 py-1 text-xs"
                           style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
                         >
-                          <option value="en-IN">EN (IN)</option>
-                          <option value="hi-IN">हिन्दी</option>
-                          <option value="ta-IN">தமிழ்</option>
-                          <option value="te-IN">తెలుగు</option>
-                          <option value="mr-IN">मराठी</option>
-                          <option value="bn-IN">বাংলা</option>
+                          {SPEECH_LANGUAGES.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.label}
+                            </option>
+                          ))}
                         </select>
                         <button
                           type="button"

@@ -98,9 +98,23 @@ export interface SamplePreset {
   record: IntakePayload;
 }
 
+export type SupportedLanguage =
+  | "auto"
+  | "en-IN"
+  | "hi-IN"
+  | "ta-IN"
+  | "te-IN"
+  | "mr-IN"
+  | "bn-IN"
+  | "kn-IN"
+  | "ml-IN"
+  | "gu-IN"
+  | "pa-IN"
+  | "ur-IN";
+
 export interface ChatPayload {
   message: string;
-  language?: "auto" | "en-IN" | "hi-IN" | "ta-IN" | "te-IN" | "mr-IN" | "bn-IN";
+  language?: SupportedLanguage;
   age_years?: number | null;
   sex?: "M" | "F" | "Other" | null;
 }

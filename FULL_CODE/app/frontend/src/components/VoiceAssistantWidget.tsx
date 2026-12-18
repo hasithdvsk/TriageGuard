@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
-import { api, type ChatPayload, type ChatResponse } from "../api/client";
+import { api, type ChatResponse } from "../api/client";
+import { SPEECH_LANGUAGES, type SpeechLangCode, startSpeechCapture } from "../utils/speech";
 import { LevelBadge } from "./LevelBadge";
 
 interface ChatTurn {
@@ -11,16 +12,6 @@ interface ChatTurn {
   response?: ChatResponse;
 }
 
-const LANGUAGES: Array<{ code: NonNullable<ChatPayload["language"]>; label: string; speech: string }> = [
-  { code: "auto", label: "Auto (EN / HI)", speech: "en-IN" },
-  { code: "en-IN", label: "English (IN)", speech: "en-IN" },
-  { code: "hi-IN", label: "हिन्दी / Hinglish", speech: "hi-IN" },
-  { code: "ta-IN", label: "தமிழ்", speech: "ta-IN" },
-  { code: "te-IN", label: "తెలుగు", speech: "te-IN" },
-  { code: "mr-IN", label: "मराठी", speech: "mr-IN" },
-  { code: "bn-IN", label: "বাংলা", speech: "bn-IN" },
-];
-
 const QUICK_PROMPTS = [
   "68y male chest pain and sweating, SpO2 89",
   "seene mein dard aur saans phool rahi hai",
@@ -29,29 +20,10 @@ const QUICK_PROMPTS = [
   "When does ABSTAIN trigger?",
 ];
 
-interface SpeechRecognitionInstance {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechConstructor(): (new () => SpeechRecognitionInstance) | null {
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionInstance;
-    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
 export function VoiceAssistantWidget() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState<NonNullable<ChatPayload["language"]>>("auto");
+  const [speechLang, setSpeechLang] = useState<SpeechLangCode>("en-IN");
   const [speakReplies, setSpeakReplies] = useState(true);
   const [listening, setListening] = useState(false);
   const [sending, setSending] = useState(false);
@@ -61,11 +33,14 @@ export function VoiceAssistantWidget() {
     {
       id: "welcome",
       role: "assistant",
-      text: "Hello / Namaste! Ask by voice or text about patient symptoms (English, Hindi/Hinglish, or Indic languages), live queue status, validation metrics, or red-flag/ABSTAIN rules.",
+      text: "Hello / Namaste! Pick your spoken language below before pressing the mic (English, Hindi, Tamil, Telugu, Marathi, Bengali, Kannada, Malayalam, Gujarati, Punjabi, Urdu), or type in any language.",
     },
   ]);
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const speechLangRef = useRef<SpeechLangCode>(speechLang);
+  speechLangRef.current = speechLang;
+
+  const sessionRef = useRef<{ stop: () => void } | null>(null);
   const listEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,26 +56,27 @@ export function VoiceAssistantWidget() {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      recognitionRef.current?.stop();
+      sessionRef.current?.stop();
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
     };
   }, [open]);
 
-  function speakText(text: string, speechLang: string) {
+  function speakText(text: string, ttsLang: string) {
     if (!speakReplies || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = speechLang || "en-IN";
+    utter.lang = ttsLang || speechLangRef.current;
     utter.rate = 1.0;
     window.speechSynthesis.speak(utter);
   }
 
-  async function submitQuery(text: string) {
+  async function submitQuery(text: string, overrideLang?: SpeechLangCode) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
+    const activeLang = overrideLang ?? speechLangRef.current;
     const userTurn: ChatTurn = { id: `u-${Date.now()}`, role: "user", text: trimmed };
     setTurns((prev) => [...prev, userTurn]);
     setInput("");
@@ -108,7 +84,9 @@ export function VoiceAssistantWidget() {
     setSending(true);
 
     try {
-      const res = await api.chat({ message: trimmed, language: lang });
+      // If user typed in English mode, let backend auto-detect script/Hinglish; if voice/non-EN selected, honour it
+      const reqLang = overrideLang ? overrideLang : activeLang === "en-IN" ? "auto" : activeLang;
+      const res = await api.chat({ message: trimmed, language: reqLang });
       const botTurn: ChatTurn = { id: `a-${Date.now()}`, role: "assistant", text: res.reply, response: res };
       setTurns((prev) => [...prev, botTurn]);
       speakText(res.reply, res.language);
@@ -127,43 +105,43 @@ export function VoiceAssistantWidget() {
 
   function toggleVoiceInput() {
     if (listening) {
-      recognitionRef.current?.stop();
+      sessionRef.current?.stop();
       setListening(false);
       return;
     }
 
-    const SpeechCtor = getSpeechConstructor();
-    if (!SpeechCtor) {
-      setVoiceNote("Browser speech recognition is unavailable here; type your query below.");
-      return;
-    }
-
-    const recognition = new SpeechCtor();
-    const langMeta = LANGUAGES.find((l) => l.code === lang);
-    recognition.lang = langMeta?.speech ?? "en-IN";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
-      setListening(false);
-      if (transcript.trim()) {
-        submitQuery(transcript);
-      }
-    };
-    recognition.onerror = (event) => {
-      setListening(false);
-      setVoiceNote(`Mic error (${event.error}). You can type your query below.`);
-    };
-    recognition.onend = () => {
-      setListening(false);
-    };
-
-    recognitionRef.current = recognition;
-    setVoiceNote(null);
+    const chosenLang = speechLangRef.current;
+    const langLabel = SPEECH_LANGUAGES.find((l) => l.code === chosenLang)?.label ?? chosenLang;
+    setVoiceNote(`Listening in ${langLabel}… Speak now.`);
     setListening(true);
-    recognition.start();
+
+    const session = startSpeechCapture({
+      lang: chosenLang,
+      onInterim: (partial) => {
+        setInput(partial);
+      },
+      onFinal: (finalText) => {
+        setListening(false);
+        setVoiceNote(null);
+        submitQuery(finalText, chosenLang);
+      },
+      onError: (msg) => {
+        setListening(false);
+        setVoiceNote(msg);
+      },
+      onEnd: () => {
+        setListening(false);
+      },
+    });
+
+    if (!session) {
+      setListening(false);
+    } else {
+      sessionRef.current = session;
+    }
   }
+
+  const activeLangMeta = SPEECH_LANGUAGES.find((l) => l.code === speechLang) ?? SPEECH_LANGUAGES[0];
 
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
@@ -171,7 +149,7 @@ export function VoiceAssistantWidget() {
         <section
           aria-label="TriageGuard Multilingual Voice and Chat Assistant"
           className="tg-card w-[calc(100vw-2.5rem)] max-w-md flex flex-col overflow-hidden"
-          style={{ maxHeight: "min(78vh, 620px)", boxShadow: "0 16px 40px rgba(17, 24, 39, 0.16)" }}
+          style={{ maxHeight: "min(82vh, 650px)", boxShadow: "0 16px 40px rgba(17, 24, 39, 0.16)" }}
         >
           {/* Header */}
           <div
@@ -184,9 +162,16 @@ export function VoiceAssistantWidget() {
             </div>
             <div className="flex items-center gap-2">
               <select
-                aria-label="Assistant language"
-                value={lang}
-                onChange={(e) => setLang(e.target.value as NonNullable<ChatPayload["language"]>)}
+                aria-label="Spoken and reply language"
+                value={speechLang}
+                onChange={(e) => {
+                  const next = e.target.value as SpeechLangCode;
+                  setSpeechLang(next);
+                  if (listening) {
+                    sessionRef.current?.stop();
+                    setListening(false);
+                  }
+                }}
                 className="rounded-md border px-2 py-1 text-xs"
                 style={{
                   backgroundColor: "rgba(255,255,255,0.08)",
@@ -194,7 +179,7 @@ export function VoiceAssistantWidget() {
                   borderColor: "rgba(247,247,245,0.2)",
                 }}
               >
-                {LANGUAGES.map((l) => (
+                {SPEECH_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code} style={{ color: "#111827" }}>
                     {l.label}
                   </option>
@@ -225,6 +210,40 @@ export function VoiceAssistantWidget() {
                 <X size={14} />
               </button>
             </div>
+          </div>
+
+          {/* 1-tap Spoken Language Strip */}
+          <div
+            className="px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto whitespace-nowrap"
+            style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }}
+          >
+            <span className="text-[11px] font-medium mr-1 shrink-0" style={{ color: "var(--muted)" }}>
+              Speak in:
+            </span>
+            {SPEECH_LANGUAGES.map((l) => {
+              const active = l.code === speechLang;
+              return (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => {
+                    setSpeechLang(l.code);
+                    if (listening) {
+                      sessionRef.current?.stop();
+                      setListening(false);
+                    }
+                  }}
+                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer shrink-0"
+                  style={{
+                    backgroundColor: active ? "var(--accent)" : "var(--bg)",
+                    borderColor: active ? "var(--accent)" : "var(--line)",
+                    color: active ? "#FFFFFF" : "var(--ink)",
+                  }}
+                >
+                  {l.short}
+                </button>
+              );
+            })}
           </div>
 
           {/* Quick prompts */}
@@ -311,7 +330,14 @@ export function VoiceAssistantWidget() {
           </div>
 
           {voiceNote && (
-            <div className="px-4 py-1.5 text-[11px] border-t" style={{ borderColor: "var(--line)", color: "var(--muted)", backgroundColor: "var(--surface)" }}>
+            <div
+              className="px-4 py-1.5 text-[11px] border-t font-medium"
+              style={{
+                borderColor: "var(--line)",
+                color: listening ? "var(--accent)" : "var(--l1)",
+                backgroundColor: "var(--surface)",
+              }}
+            >
               {voiceNote}
             </div>
           )}
@@ -321,7 +347,8 @@ export function VoiceAssistantWidget() {
             <button
               type="button"
               onClick={toggleVoiceInput}
-              aria-label={listening ? "Stop voice input" : "Start multilingual voice input"}
+              aria-label={listening ? "Stop voice input" : `Start voice input in ${activeLangMeta.label}`}
+              title={`Speak in ${activeLangMeta.label}`}
               className="rounded-full border p-2 cursor-pointer shrink-0"
               style={{
                 borderColor: listening ? "var(--l1)" : "var(--line)",
@@ -337,7 +364,7 @@ export function VoiceAssistantWidget() {
               maxLength={1000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={listening ? "Listening…" : "Ask in English, Hindi, Hinglish…"}
+              placeholder={listening ? `Listening (${activeLangMeta.short})…` : `Ask in ${activeLangMeta.short} or type any language…`}
               className="flex-1 rounded-full border px-3.5 py-2 text-xs min-w-0"
               style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
             />

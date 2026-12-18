@@ -27,6 +27,11 @@ def test_core_service_logic_without_web_framework():
     assert detect_language("நெஞ்சு வலி") == "ta-IN"
     assert detect_language("ఛాతీ నొప్పి") == "te-IN"
     assert detect_language("বুকে ব্যথা") == "bn-IN"
+    assert detect_language("ಎದೆ ನೋವು") == "kn-IN"
+    assert detect_language("നെഞ്ച് വേദന") == "ml-IN"
+    assert detect_language("છાતીમાં દુખાવો") == "gu-IN"
+    assert detect_language("ਛਾਤੀ ਵਿੱਚ ਦਰਦ") == "pa-IN"
+    assert detect_language("سینے میں درد") == "ur-IN"
     assert detect_language("chest pain for 2 hours") == "en-IN"
 
     hints = extract_intake_hints("68 years male ambulance BP 100 over 64 pulse 112 spo2 88 temp 101.6 diabetes")
@@ -156,7 +161,7 @@ def test_api_endpoints_auth_persistence_and_voice_assistant():
         assert chat_en.status_code == 200
         assert chat_en.json()["triage_preview"]["triage_level"] in {1, 2}
 
-        for lang_code in ("hi-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN"):
+        for lang_code in ("hi-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN", "kn-IN", "ml-IN", "gu-IN", "pa-IN", "ur-IN"):
             r_lang = client.post("/assistant/chat", json={"message": "When does ABSTAIN trigger?", "language": lang_code})
             assert r_lang.status_code == 200
             assert r_lang.json()["language"] == lang_code
