@@ -91,7 +91,7 @@ export function SceneResults({ metrics }: SceneResultsProps) {
           <div className="col-span-12">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {cards.map((card) => (
-                <article key={card.label} className="tg-card p-6 flex flex-col justify-between gap-4">
+                <article key={card.label} data-result-card className="tg-card tg-card-interactive p-6 flex flex-col justify-between gap-4">
                   <span className="type-14 font-medium" style={{ color: "var(--muted)" }}>
                     {card.label}
                   </span>

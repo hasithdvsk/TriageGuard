@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useGSAP } from "@gsap/react";
 import { ShieldAlert } from "lucide-react";
 import { api, type MetricsPayload } from "../api/client";
+import { buildDashboardTimeline } from "../animations/timelines";
 import { LevelBadge } from "../components/LevelBadge";
 
 const ESCALATION_RULES = [
@@ -17,6 +19,7 @@ const ESCALATION_RULES = [
 export function MetricsPage() {
   const [data, setData] = useState<MetricsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     api
@@ -24,6 +27,14 @@ export function MetricsPage() {
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load metrics"));
   }, []);
+
+  useGSAP(
+    () => {
+      if (!data || !pageRef.current) return;
+      buildDashboardTimeline(pageRef.current);
+    },
+    { scope: pageRef, dependencies: [data] },
+  );
 
   if (error) {
     return (
@@ -96,10 +107,10 @@ export function MetricsPage() {
   const cmRows = ["1", "2", "3", "4", "5"];
 
   return (
-    <main className="py-10">
+    <main ref={pageRef} className="py-10">
       <div className="tg-container">
         <div className="tg-grid">
-          <div className="col-span-12 flex flex-col gap-1 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
+          <div data-dash-header className="col-span-12 flex flex-col gap-1 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
             <h1 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               Safety &amp; Evaluation Metrics
             </h1>
@@ -111,7 +122,7 @@ export function MetricsPage() {
           {/* KPI Strip */}
           <div className="col-span-12 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
             {kpis.map((k) => (
-              <div key={k.label} className="tg-card p-4 flex flex-col gap-1">
+              <div key={k.label} data-dash-card className="tg-card p-4 flex flex-col gap-1">
                 <span className="text-xs" style={{ color: "var(--muted)" }}>
                   {k.label}
                 </span>
@@ -127,7 +138,7 @@ export function MetricsPage() {
 
           {/* Cost vs Always-4 Baseline */}
           <section className="col-span-12 lg:col-span-6">
-            <div className="tg-card p-6 flex flex-col gap-4 h-full">
+            <div data-dash-card className="tg-card p-6 flex flex-col gap-4 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   Cost vs Always-Level-4 Baseline
@@ -158,7 +169,11 @@ export function MetricsPage() {
                       <span style={{ color: "var(--ink)" }}>{bar.cost.toFixed(1)}</span>
                     </div>
                     <div className="h-3 w-full rounded-full overflow-hidden" style={{ backgroundColor: "var(--line)" }}>
-                      <div className="h-full rounded-full" style={{ width: `${bar.pct.toFixed(1)}%`, backgroundColor: bar.color }} />
+                      <div
+                        data-dash-bar
+                        className="h-full rounded-full"
+                        style={{ width: `${bar.pct.toFixed(1)}%`, backgroundColor: bar.color, transformOrigin: "left center" }}
+                      />
                     </div>
                   </div>
                 ))}
@@ -187,7 +202,7 @@ export function MetricsPage() {
 
           {/* Calibration Reliability Plot */}
           <section className="col-span-12 lg:col-span-6">
-            <div className="tg-card p-6 flex flex-col gap-3 h-full">
+            <div data-dash-card className="tg-card p-6 flex flex-col gap-3 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   Emergency Probability Calibration
@@ -200,7 +215,7 @@ export function MetricsPage() {
                 <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="var(--line)" />
                 <line x1={pad} y1={pad} x2={pad} y2={h - pad} stroke="var(--line)" />
                 <line x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} stroke="var(--muted)" strokeDasharray="4 4" />
-                {calPoints && <polyline fill="none" stroke="var(--accent)" strokeWidth="2.5" points={calPoints} />}
+                {calPoints && <polyline data-dash-svg-line fill="none" stroke="var(--accent)" strokeWidth="2.5" points={calPoints} />}
                 {vm.calibration_curve.map((b) => (
                   <circle key={b.bin} cx={sx(b.mean_pred)} cy={sy(b.empirical_rate)} r="4" fill="var(--accent)" />
                 ))}
@@ -216,7 +231,7 @@ export function MetricsPage() {
 
           {/* Confusion Matrix */}
           <section className="col-span-12 lg:col-span-7">
-            <div className="tg-card p-6 overflow-x-auto">
+            <div data-dash-card className="tg-card p-6 overflow-x-auto">
               <h2 className="type-24 font-heading mb-1" style={{ color: "var(--ink)" }}>
                 Confusion Matrix (True × Predicted)
               </h2>
@@ -268,7 +283,7 @@ export function MetricsPage() {
 
           {/* Stretch Simulation */}
           <section className="col-span-12 lg:col-span-5">
-            <div className="tg-card p-6 flex flex-col gap-4 h-full">
+            <div data-dash-card className="tg-card p-6 flex flex-col gap-4 h-full">
               <div>
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   2-Doctor Wait-Time Stretch
@@ -320,7 +335,7 @@ export function MetricsPage() {
 
           {/* Mandatory Post-ML Escalation Rules */}
           <section className="col-span-12">
-            <div className="tg-card p-6 flex flex-col gap-4">
+            <div data-dash-card className="tg-card p-6 flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldAlert size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />

@@ -46,11 +46,7 @@ export function SceneSafetyRails() {
                 <article
                   key={rule.id}
                   data-rail-card
-                  className="rounded-2xl border p-6 flex flex-col justify-between gap-6"
-                  style={{
-                    backgroundColor: "rgba(255, 255, 255, 0.04)",
-                    borderColor: "rgba(247, 247, 245, 0.16)",
-                  }}
+                  className="tg-brass-frame rounded-2xl p-6 flex flex-col justify-between gap-6"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <ShieldAlert size={18} style={{ color: "var(--accent)" }} aria-hidden="true" />

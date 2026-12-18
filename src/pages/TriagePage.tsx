@@ -1,5 +1,6 @@
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { useGSAP } from "@gsap/react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
 import { LevelBadge } from "../components/LevelBadge";
+import { animateRevealElement, buildDashboardTimeline } from "../animations/timelines";
 import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
 
 const OVERRIDE_REASONS = [
@@ -142,6 +144,22 @@ export function TriagePage() {
   const [ovError, setOvError] = useState<string | null>(null);
   const [hasToken, setHasToken] = useState(Boolean(getClinicianToken()));
   const [inlinePin, setInlinePin] = useState("");
+  const pageRef = useRef<HTMLElement>(null);
+  const resultCardRef = useRef<HTMLDivElement>(null);
+
+  useGSAP(
+    () => {
+      if (!pageRef.current) return;
+      buildDashboardTimeline(pageRef.current);
+    },
+    { scope: pageRef, dependencies: [mode] },
+  );
+
+  useEffect(() => {
+    if (result) {
+      animateRevealElement(resultCardRef.current);
+    }
+  }, [result]);
 
   useEffect(() => {
     api.samples().then((d) => setPresets(d.samples)).catch(() => {});
@@ -384,11 +402,11 @@ export function TriagePage() {
   const parseNum = (v: string) => (v.trim() === "" ? null : Number(v));
 
   return (
-    <main className="py-10">
+    <main ref={pageRef} className="py-10">
       <div className="tg-container">
         <div className="tg-grid">
           {/* Header aligned to grid col 1 */}
-          <div className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-4 border-b" style={{ borderColor: "var(--line)" }}>
+          <div data-dash-header className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-4 border-b" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-col gap-2">
               <h1 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
                 Live OPD Triage Desk
@@ -405,7 +423,7 @@ export function TriagePage() {
                 className="rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
                 style={{
                   backgroundColor: mode === "single" ? "var(--accent)" : "var(--surface)",
-                  color: mode === "single" ? "#FFFFFF" : "var(--ink)",
+                  color: mode === "single" ? "var(--accent-ink)" : "var(--ink)",
                   borderColor: mode === "single" ? "var(--accent)" : "var(--line)",
                 }}
               >
@@ -417,7 +435,7 @@ export function TriagePage() {
                 className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold cursor-pointer"
                 style={{
                   backgroundColor: mode === "batch" ? "var(--accent)" : "var(--surface)",
-                  color: mode === "batch" ? "#FFFFFF" : "var(--ink)",
+                  color: mode === "batch" ? "var(--accent-ink)" : "var(--ink)",
                   borderColor: mode === "batch" ? "var(--accent)" : "var(--line)",
                 }}
               >
@@ -428,7 +446,7 @@ export function TriagePage() {
           </div>
 
           {mode === "batch" ? (
-            <section className="col-span-12 flex flex-col gap-6">
+            <section data-dash-card className="col-span-12 flex flex-col gap-6">
               <div className="tg-card p-6 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -472,7 +490,7 @@ export function TriagePage() {
                     disabled={batchRunning}
                     onClick={handleBatchRun}
                     className="rounded-full px-6 py-2.5 text-sm font-semibold border-0 cursor-pointer"
-                    style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                   >
                     {batchRunning ? "Screening…" : "Run Batch Triage"}
                   </button>
@@ -549,7 +567,7 @@ export function TriagePage() {
               )}
 
               {/* Left: Intake Form */}
-              <section className="col-span-12 lg:col-span-6">
+              <section data-dash-card className="col-span-12 lg:col-span-6">
                 <form onSubmit={handleSubmit} className="tg-card p-6 flex flex-col gap-5">
                   <div className="flex items-center justify-between">
                     <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
@@ -691,7 +709,7 @@ export function TriagePage() {
                           style={{
                             borderColor: dictating ? "var(--l1)" : "var(--line)",
                             backgroundColor: dictating ? "var(--l1)" : "var(--surface)",
-                            color: dictating ? "#FFFFFF" : "var(--ink)",
+                            color: dictating ? "#F3F4F0" : "var(--ink)",
                           }}
                         >
                           {dictating ? <MicOff size={13} aria-hidden="true" /> : <Mic size={13} aria-hidden="true" />}
@@ -754,7 +772,7 @@ export function TriagePage() {
                       type="submit"
                       disabled={submitting}
                       className="rounded-full px-6 py-3 text-sm font-semibold border-0 cursor-pointer"
-                      style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                     >
                       {submitting ? "Assessing…" : "Assess patient"}
                     </button>
@@ -764,7 +782,7 @@ export function TriagePage() {
               </section>
 
               {/* Right: Instant Result Card */}
-              <section className="col-span-12 lg:col-span-6">
+              <section data-dash-card className="col-span-12 lg:col-span-6">
                 {!result ? (
                   <div className="tg-card p-10 flex flex-col items-start gap-3">
                     <Stethoscope size={24} style={{ color: "var(--accent)" }} aria-hidden="true" />
@@ -777,8 +795,9 @@ export function TriagePage() {
                   </div>
                 ) : (
                   <div
+                    ref={resultCardRef}
                     key={result.visit_id + String(result.inference_ms)}
-                    className="tg-card p-6 flex flex-col gap-5 transition-opacity duration-150"
+                    className="tg-card tg-brass-frame p-6 flex flex-col gap-5"
                   >
                     {/* Prominent ABSTAIN Banner */}
                     {result.triage_level === "ABSTAIN" && (
@@ -786,9 +805,9 @@ export function TriagePage() {
                         role="alert"
                         className="rounded-xl border p-4 flex items-start gap-3"
                         style={{
-                          backgroundColor: "#0B1220",
-                          color: "#F7F7F5",
-                          borderColor: "#0B1220",
+                          backgroundColor: "var(--forest)",
+                          color: "var(--brass)",
+                          borderColor: "var(--brass)",
                         }}
                       >
                         <AlertTriangle size={20} className="shrink-0 mt-0.5" aria-hidden="true" />
@@ -1085,7 +1104,7 @@ export function TriagePage() {
                                   type="button"
                                   onClick={handleInlineUnlock}
                                   className="rounded-full px-3 py-1 text-xs font-semibold border-0 cursor-pointer"
-                                  style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                                 >
                                   Unlock
                                 </button>
@@ -1166,7 +1185,7 @@ export function TriagePage() {
                             <button
                               type="submit"
                               className="self-start rounded-full px-4 py-2 text-xs font-semibold border-0 cursor-pointer"
-                              style={{ backgroundColor: "var(--ink)", color: "#FFFFFF" }}
+                              style={{ backgroundColor: "var(--crimson)", color: "#F3F4F0" }}
                             >
                               Log nurse override
                             </button>
