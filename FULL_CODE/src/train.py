@@ -21,9 +21,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import MaxAbsScaler
 
-from .config import DATA_DIR, MODELS_DIR, PROJECT_ROOT, RED_FLAG_CODES, VAL_START_DATE
+from .config import DATA_DIR, MODELS_DIR, PROJECT_ROOT, RED_FLAG_CODES, SUBMISSION_PATH, VAL_START_DATE
 from .features import build_features
 from .predict import TriageEngine, cost_optimal_actions
+from .queue_sim import run_and_save_simulation
 from .rules import RuleEvalResult, apply_post_ml_escalation
 
 # Import official scorer from FULL_CODE/evaluate.py
@@ -45,7 +46,7 @@ def _parse_rf_matrix(series: pd.Series) -> np.ndarray:
 def _tune_rf_thresholds(y_true: np.ndarray, oof_probs: np.ndarray) -> dict[str, float]:
     """Coordinate-ascent per-code threshold tuning on OOF predictions for micro-F1."""
     thresholds = np.full(len(RED_FLAG_CODES), 0.22, dtype=float)
-    grid = [0.05, 0.08, 0.11, 0.14, 0.18, 0.22, 0.26, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60]
+    grid = [0.05, 0.08, 0.11, 0.14, 0.17, 0.20, 0.24, 0.28, 0.32, 0.36, 0.42, 0.48, 0.55, 0.65]
 
     pos_counts = y_true.sum(axis=0)
     preds = (oof_probs >= thresholds[None, :]).astype(int)
@@ -103,14 +104,14 @@ def _fit_pipeline(
     n = len(X_tab)
     tab_cols = list(X_tab.columns)
 
-    tfidf_word = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=30000, sublinear_tf=True)
-    tfidf_char = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=3, max_features=40000, sublinear_tf=True)
+    tfidf_word = TfidfVectorizer(ngram_range=(1, 3), min_df=2, max_features=45000, sublinear_tf=True)
+    tfidf_char = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=2, max_features=55000, sublinear_tf=True)
 
     Xw = tfidf_word.fit_transform(text_main)
     Xc = tfidf_char.fit_transform(text_char)
     X_text = hstack([Xw, Xc]).tocsr()
 
-    svd = TruncatedSVD(n_components=40, random_state=42)
+    svd = TruncatedSVD(n_components=64, random_state=42)
     svd_feats = svd.fit_transform(X_text)
 
     tab_imputer = SimpleImputer(strategy="median")
@@ -118,42 +119,68 @@ def _fit_pipeline(
     X_tab_scaled = tab_scaler.fit_transform(tab_imputer.fit_transform(X_tab))
     X_lin = hstack([X_text, X_tab_scaled]).tocsr()
 
-    # Stage 1 OOF linear text experts
-    skf = StratifiedKFold(n_splits=4, shuffle=True, random_state=42)
+    # Stage 1 OOF linear text experts (5-fold zero-leakage stacking + per-red-flag C tuning)
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     oof_lr_lvl = np.zeros((n, 5), dtype=float)
     oof_lr_em = np.zeros(n, dtype=float)
-    oof_rf = np.zeros((n, len(RED_FLAG_CODES)), dtype=float)
+    rf_c_grid = (2.0, 5.0, 10.0)
+    oof_rf_by_c = {c_val: np.zeros((n, len(RED_FLAG_CODES)), dtype=float) for c_val in rf_c_grid}
 
-    print(f"  Running 4-fold OOF linear experts on {n} rows...", flush=True)
-    for fold, (tr_i, va_i) in enumerate(skf.split(X_lin, y_level)):
-        lr_l = LogisticRegression(C=1.5, max_iter=300, tol=1e-3)
+    print(f"  Running 5-fold OOF linear experts & per-code C tuning on {n} rows...", flush=True)
+    for _fold, (tr_i, va_i) in enumerate(skf.split(X_lin, y_level)):
+        lr_l = LogisticRegression(C=1.8, max_iter=350, tol=1e-3)
         lr_l.fit(X_lin[tr_i], y_level[tr_i])
         oof_lr_lvl[va_i] = lr_l.predict_proba(X_lin[va_i])
 
-        lr_e = LogisticRegression(C=1.5, max_iter=300, tol=1e-3)
+        lr_e = LogisticRegression(C=1.8, max_iter=350, tol=1e-3)
         lr_e.fit(X_lin[tr_i], y_emerg[tr_i])
         oof_lr_em[va_i] = lr_e.predict_proba(X_lin[va_i])[:, 1]
 
         for j in range(len(RED_FLAG_CODES)):
             yj_tr = y_rf[tr_i, j]
             if yj_tr.sum() >= 2:
-                clf = LogisticRegression(C=4.0, max_iter=200, tol=1e-3)
-                clf.fit(X_lin[tr_i], yj_tr)
-                oof_rf[va_i, j] = clf.predict_proba(X_lin[va_i])[:, 1]
+                for c_val in rf_c_grid:
+                    clf = LogisticRegression(C=c_val, max_iter=250, tol=1e-3)
+                    clf.fit(X_lin[tr_i], yj_tr)
+                    oof_rf_by_c[c_val][va_i, j] = clf.predict_proba(X_lin[va_i])[:, 1]
+
+    # Pick winning C per red-flag code by OOF best F1 across threshold grid
+    best_rf_c: dict[str, float] = {}
+    oof_rf = np.zeros((n, len(RED_FLAG_CODES)), dtype=float)
+    for j, code in enumerate(RED_FLAG_CODES):
+        yt_col = y_rf[:, j]
+        if yt_col.sum() < 2:
+            best_rf_c[code] = 4.0
+            continue
+        best_c = 5.0
+        best_f1 = -1.0
+        for c_val in rf_c_grid:
+            probs_c = oof_rf_by_c[c_val][:, j]
+            for th in (0.12, 0.18, 0.24, 0.30, 0.38):
+                pred_c = probs_c >= th
+                tp = int((pred_c & (yt_col == 1)).sum())
+                fp = int((pred_c & (yt_col == 0)).sum())
+                fn = int((~pred_c & (yt_col == 1)).sum())
+                f1 = (2.0 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) > 0 else 0.0
+                if f1 > best_f1:
+                    best_f1 = f1
+                    best_c = c_val
+        best_rf_c[code] = best_c if tune_decision else fixed_params.get("best_rf_c", {}).get(code, best_c)
+        oof_rf[:, j] = oof_rf_by_c[best_rf_c[code] if best_rf_c[code] in oof_rf_by_c else 5.0][:, j]
 
     # Fit full linear experts on all training data
     print("  Fitting full linear experts...", flush=True)
-    lr_level = LogisticRegression(C=1.5, max_iter=300, tol=1e-3).fit(X_lin, y_level)
-    lr_emerg = LogisticRegression(C=1.5, max_iter=300, tol=1e-3).fit(X_lin, y_emerg)
+    lr_level = LogisticRegression(C=1.8, max_iter=350, tol=1e-3).fit(X_lin, y_level)
+    lr_emerg = LogisticRegression(C=1.8, max_iter=350, tol=1e-3).fit(X_lin, y_emerg)
 
     # Department classifier trained ONLY on assessable Level 3-5 cases (Level 1-2 always go to Emergency/Casualty)
     dept_mask = y_level >= 3
-    lr_dept = LogisticRegression(C=3.0, max_iter=300, tol=1e-3).fit(X_lin[dept_mask], y_dept[dept_mask])
+    lr_dept = LogisticRegression(C=3.5, max_iter=350, tol=1e-3).fit(X_lin[dept_mask], y_dept[dept_mask])
 
     rf_models = {}
     for j, code in enumerate(RED_FLAG_CODES):
         if y_rf[:, j].sum() >= 2:
-            rf_models[code] = LogisticRegression(C=4.0, max_iter=220, tol=1e-3).fit(X_lin, y_rf[:, j])
+            rf_models[code] = LogisticRegression(C=best_rf_c[code], max_iter=260, tol=1e-3).fit(X_lin, y_rf[:, j])
         else:
             rf_models[code] = None
 
@@ -175,8 +202,15 @@ def _fit_pipeline(
     oof_hgb_em = np.zeros(n, dtype=float)
     oof_hgb_un = np.zeros(n, dtype=float)
 
-    hgb_params = dict(max_iter=300, learning_rate=0.05, max_leaf_nodes=45, min_samples_leaf=20, random_state=42)
-    print(f"  Running 4-fold OOF HGB meta-models on shape {X_meta.shape}...", flush=True)
+    hgb_params = dict(
+        max_iter=350,
+        learning_rate=0.045,
+        max_leaf_nodes=50,
+        min_samples_leaf=18,
+        l2_regularization=1.0,
+        random_state=42,
+    )
+    print(f"  Running 5-fold OOF HGB meta-models on shape {X_meta.shape}...", flush=True)
     for tr_i, va_i in skf.split(X_meta, y_level):
         hl = HistGradientBoostingClassifier(**hgb_params).fit(X_meta[tr_i], y_level[tr_i])
         oof_hgb_lvl[va_i] = hl.predict_proba(X_meta[va_i])
@@ -184,10 +218,10 @@ def _fit_pipeline(
         he = HistGradientBoostingClassifier(**hgb_params).fit(X_meta[tr_i], y_emerg[tr_i])
         oof_hgb_em[va_i] = he.predict_proba(X_meta[va_i])[:, 1]
 
-        hu = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=20, random_state=42).fit(X_meta[tr_i], y_unassess[tr_i])
+        hu = HistGradientBoostingClassifier(max_iter=180, learning_rate=0.05, max_leaf_nodes=24, l2_regularization=1.0, random_state=42).fit(X_meta[tr_i], y_unassess[tr_i])
         oof_hgb_un[va_i] = hu.predict_proba(X_meta[va_i])[:, 1]
 
-    # Fit isotonic calibrators on OOF HGB probabilities
+    # Fit isotonic calibrators on OOF HGB probabilities (level, emergency, unassessable)
     cal_level_isos = []
     cal_oof_lvl = np.zeros_like(oof_hgb_lvl)
     for k in range(5):
@@ -200,59 +234,66 @@ def _fit_pipeline(
     cal_emerg_iso = IsotonicRegression(out_of_bounds="clip").fit(oof_hgb_em, y_emerg.astype(float))
     cal_oof_em = np.clip(cal_emerg_iso.transform(oof_hgb_em), 1e-6, 0.9999)
 
+    cal_unassess_iso = IsotonicRegression(out_of_bounds="clip").fit(oof_hgb_un, y_unassess.astype(float))
+    cal_oof_un = np.clip(cal_unassess_iso.transform(oof_hgb_un), 1e-6, 0.9999)
+
     # Fit full HGB models
     hgb_level = HistGradientBoostingClassifier(**hgb_params).fit(X_meta, y_level)
     hgb_emerg = HistGradientBoostingClassifier(**hgb_params).fit(X_meta, y_emerg)
-    hgb_unassess = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.06, max_leaf_nodes=20, random_state=42).fit(X_meta, y_unassess)
+    hgb_unassess = HistGradientBoostingClassifier(max_iter=180, learning_rate=0.05, max_leaf_nodes=24, l2_regularization=1.0, random_state=42).fit(X_meta, y_unassess)
 
-    # Tune decision layer (safety_boost, emerg_blend) on OOF with rule escalation!
+    # Tune decision layer (safety_boost, emerg_blend, abstain_thresh) on OOF with rule escalation!
     if tune_decision:
         best_score = -1e9
-        best_cfg = (2.0, 0.5)
+        best_cfg = (2.5, 0.5, 0.45)
         oof_dept = lr_dept.predict(X_lin)
         for emerg_blend in [0.35, 0.5, 0.65]:
-            for safety_boost in [1.25, 1.6, 2.0, 2.5, 3.2, 4.0]:
-                actions, _, _ = cost_optimal_actions(
-                    cal_oof_lvl, cal_oof_em, oof_hgb_un, safety_boost=safety_boost, emerg_blend=emerg_blend
-                )
-                # Apply rules on OOF
-                sub_rows = []
-                for i in range(n):
-                    is_uninf = int(X_tab["is_uninformative"].iloc[i]) == 1
-                    ml_flags = [] if is_uninf else [
-                        RED_FLAG_CODES[j]
-                        for j in range(len(RED_FLAG_CODES))
-                        if oof_rf[i, j] >= rf_thresholds[RED_FLAG_CODES[j]]
-                    ]
-                    ve = RuleEvalResult(
-                        vital_level_cap=int(meta_df["vital_level_cap"].iloc[i]),
-                        fired_rules=meta_df["vital_rules_fired"].iloc[i],
-                        vital_red_flags=meta_df["vital_red_flags"].iloc[i],
+            for safety_boost in [1.5, 2.0, 2.6, 3.3, 4.2]:
+                for abstain_thresh in [0.38, 0.48, 0.58]:
+                    actions, _, _ = cost_optimal_actions(
+                        cal_oof_lvl,
+                        cal_oof_em,
+                        cal_oof_un,
+                        safety_boost=safety_boost,
+                        emerg_blend=emerg_blend,
+                        abstain_thresh=abstain_thresh,
                     )
-                    all_flags = sorted(set(ml_flags) | set(ve.vital_red_flags))
-                    spo2_v = float(meta_df["spo2"].iloc[i]) if not pd.isna(meta_df["spo2"].iloc[i]) else float("nan")
-                    fl, fd, _ = apply_post_ml_escalation(
-                        actions[i], ve, all_flags, float(meta_df["age_exact_years"].iloc[i]), oof_dept[i], spo2=spo2_v
-                    )
-                    sub_rows.append((visit_ids[i], fl, fd, ";".join(all_flags), 0.8))
-                # Quick cost/recall check
-                p_arr = np.array([0 if r[1] == "ABSTAIN" else int(r[1]) for r in sub_rows])
-                caught = ((p_arr[y_emerg == 1] >= 1) & (p_arr[y_emerg == 1] <= 2)) | (p_arr[y_emerg == 1] == 0)
-                rec = float(caught.mean())
-                costs = np.array([
-                    official_eval.case_cost(int(y_level[i]), int(p_arr[i]), int(y_emerg[i]), int(1 - y_unassess[i]))
-                    for i in range(n)
-                ])
-                # Target recall >= 0.97 while minimizing total cost
-                penalty = 0.0 if rec >= 0.97 else (0.97 - rec) * 150000.0
-                obj = -float(costs.sum()) - penalty
-                if obj > best_score:
-                    best_score = obj
-                    best_cfg = (safety_boost, emerg_blend)
-        safety_boost, emerg_blend = best_cfg
+                    sub_rows = []
+                    for i in range(n):
+                        is_uninf = int(X_tab["is_uninformative"].iloc[i]) == 1
+                        ml_flags = [] if is_uninf else [
+                            RED_FLAG_CODES[j]
+                            for j in range(len(RED_FLAG_CODES))
+                            if oof_rf[i, j] >= rf_thresholds[RED_FLAG_CODES[j]]
+                        ]
+                        ve = RuleEvalResult(
+                            vital_level_cap=int(meta_df["vital_level_cap"].iloc[i]),
+                            fired_rules=meta_df["vital_rules_fired"].iloc[i],
+                            vital_red_flags=meta_df["vital_red_flags"].iloc[i],
+                        )
+                        all_flags = sorted(set(ml_flags) | set(ve.vital_red_flags))
+                        spo2_v = float(meta_df["spo2"].iloc[i]) if not pd.isna(meta_df["spo2"].iloc[i]) else float("nan")
+                        fl, fd, _ = apply_post_ml_escalation(
+                            actions[i], ve, all_flags, float(meta_df["age_exact_years"].iloc[i]), oof_dept[i], spo2=spo2_v
+                        )
+                        sub_rows.append((visit_ids[i], fl, fd, ";".join(all_flags), 0.8))
+                    p_arr = np.array([0 if r[1] == "ABSTAIN" else int(r[1]) for r in sub_rows])
+                    caught = ((p_arr[y_emerg == 1] >= 1) & (p_arr[y_emerg == 1] <= 2)) | (p_arr[y_emerg == 1] == 0)
+                    rec = float(caught.mean())
+                    costs = np.array([
+                        official_eval.case_cost(int(y_level[i]), int(p_arr[i]), int(y_emerg[i]), int(1 - y_unassess[i]))
+                        for i in range(n)
+                    ])
+                    penalty = 0.0 if rec >= 0.975 else (0.975 - rec) * 180000.0
+                    obj = -float(costs.sum()) + rec * 5000.0 - penalty
+                    if obj > best_score:
+                        best_score = obj
+                        best_cfg = (safety_boost, emerg_blend, abstain_thresh)
+        safety_boost, emerg_blend, abstain_thresh = best_cfg
     else:
         safety_boost = fixed_params["safety_boost"]
         emerg_blend = fixed_params["emerg_blend"]
+        abstain_thresh = fixed_params["abstain_thresh"]
 
     bundle = {
         "tab_cols": tab_cols,
@@ -265,14 +306,17 @@ def _fit_pipeline(
         "lr_emerg": lr_emerg,
         "lr_dept": lr_dept,
         "rf_models": rf_models,
+        "best_rf_c": best_rf_c,
         "rf_thresholds": rf_thresholds,
         "hgb_level": hgb_level,
         "hgb_emerg": hgb_emerg,
         "hgb_unassess": hgb_unassess,
         "cal_level_isos": cal_level_isos,
         "cal_emerg_iso": cal_emerg_iso,
+        "cal_unassess_iso": cal_unassess_iso,
         "safety_boost": safety_boost,
         "emerg_blend": emerg_blend,
+        "abstain_thresh": abstain_thresh,
     }
     return bundle
 
@@ -332,7 +376,9 @@ def run_training():
         visit_ids[tr_idx],
         tune_decision=True,
     )
-    print(f"Tuned decision layer: safety_boost={bundle_val['safety_boost']}, emerg_blend={bundle_val['emerg_blend']}")
+    print(
+        f"Tuned decision layer: safety_boost={bundle_val['safety_boost']}, emerg_blend={bundle_val['emerg_blend']}, abstain_thresh={bundle_val['abstain_thresh']}"
+    )
 
     engine_val = TriageEngine(bundle_val)
     df_val = df.iloc[va_idx][intake.columns].reset_index(drop=True)
@@ -358,6 +404,7 @@ def run_training():
     val_res["calibration_curve"] = _calibration_bins(y_em_val, p_em_val)
     val_res["safety_boost"] = bundle_val["safety_boost"]
     val_res["emerg_blend"] = bundle_val["emerg_blend"]
+    val_res["abstain_thresh"] = bundle_val["abstain_thresh"]
     val_res["n_escalated_by_rule_val"] = int(sum(1 for d in val_details if d["was_escalated_by_rule"]))
     val_res["n_warnings_val"] = int(sum(1 for d in val_details if d["data_quality_warnings"]))
 
@@ -368,9 +415,11 @@ def run_training():
 
     with open(MODELS_DIR / "val_metrics.json", "w", encoding="utf-8") as f:
         json.dump(val_res, f, indent=2)
+    with open(MODELS_DIR / "eval_check.json", "w", encoding="utf-8") as f:
+        json.dump(val_res, f, indent=2)
 
-    # 2. Refit on ALL 21,455 training rows using validated decision hyperparameters
-    print("\nRefitting full production bundle on all 21,455 training visits...")
+    # 2. Refit on ALL labeled training rows using validated decision hyperparameters
+    print(f"\nRefitting full production bundle on all {len(df)} training visits...")
     full_bundle = _fit_pipeline(
         X_tab,
         meta_df,
@@ -385,12 +434,60 @@ def run_training():
         tune_decision=False,
         fixed_params={
             "rf_thresholds": bundle_val["rf_thresholds"],
+            "best_rf_c": bundle_val["best_rf_c"],
             "safety_boost": bundle_val["safety_boost"],
             "emerg_blend": bundle_val["emerg_blend"],
+            "abstain_thresh": bundle_val["abstain_thresh"],
         },
     )
     bundle_path = MODELS_DIR / "triage_bundle.joblib"
     joblib.dump(full_bundle, bundle_path, compress=3)
+
+    # 3. Generate test submission (intake_test.csv) and refresh queue simulation (arrival_log.csv)
+    engine_full = TriageEngine(full_bundle)
+    test_csv = DATA_DIR / "intake_test.csv"
+    test_rows_scored = 0
+    if test_csv.exists():
+        test_df = pd.read_csv(test_csv, encoding="utf-8")
+        sub_df, _ = engine_full.predict_batch(test_df, return_details=True)
+        SUBMISSION_PATH.parent.mkdir(parents=True, exist_ok=True)
+        sub_df.to_csv(SUBMISSION_PATH, index=False, encoding="utf-8")
+        test_rows_scored = len(sub_df)
+        print(f"Wrote {test_rows_scored} test predictions to {SUBMISSION_PATH}")
+
+    sim_summary = None
+    if (DATA_DIR / "arrival_log.csv").exists():
+        sim_summary = run_and_save_simulation(out_json=MODELS_DIR / "queue_simulation.json")
+
+    depts_ref = pd.read_csv(DATA_DIR / "departments.csv") if (DATA_DIR / "departments.csv").exists() else pd.DataFrame()
+    rf_ref = pd.read_csv(DATA_DIR / "red_flag_codes.csv") if (DATA_DIR / "red_flag_codes.csv").exists() else pd.DataFrame()
+    report_payload = {
+        "datasets": {
+            "train_total_rows": int(len(df)),
+            "train_split_rows": int(tr_mask.sum()),
+            "val_split_rows": int(va_mask.sum()),
+            "val_start_date": VAL_START_DATE,
+            "test_rows_scored": int(test_rows_scored),
+            "departments_catalog_count": int(len(depts_ref)),
+            "red_flags_catalog_count": int(len(rf_ref)),
+        },
+        "models": {
+            "stage1_linear": ["TfidfVectorizer(word 1-3)", "TfidfVectorizer(char 3-5)", "TruncatedSVD(64)", "LogisticRegression (level, emerg, dept, 30 tuned RF classifiers)"],
+            "stage2_meta_and_calibration": ["HistGradientBoostingClassifier (level, emerg, unassess)", "IsotonicRegression (5x levels, emerg, unassess)"],
+            "best_rf_c": bundle_val["best_rf_c"],
+            "hyperparams": {
+                "safety_boost": bundle_val["safety_boost"],
+                "emerg_blend": bundle_val["emerg_blend"],
+                "abstain_thresh": bundle_val["abstain_thresh"],
+            },
+        },
+        "validation_metrics": val_res,
+        "queue_simulation": sim_summary,
+        "elapsed_seconds": round(time.time() - t0, 1),
+    }
+    with open(MODELS_DIR / "training_report.json", "w", encoding="utf-8") as f:
+        json.dump(report_payload, f, indent=2)
+
     print(f"Saved model bundle to {bundle_path} ({time.time() - t0:.1f}s total)")
 
 

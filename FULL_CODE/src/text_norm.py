@@ -112,7 +112,7 @@ UNINFORMATIVE_TEXTS = {
 LEXICON_PATTERNS: dict[str, list[str]] = {
     "lex_chest_cardiac": [
         r"\b(chest|seene|sine|chhati|chaati|chhatit|buke|nenju|gunde)\b.{0,24}\b(pain|dard|dukh|byatha|vali|noppi|heavy|heaviness|tight|tightness|pressure|jalan|burn|dabav|bhaari)",
-        r"\b(ghabrahat|bechaini|uneasiness|sweating|pasina|paseena|cold sweat|thanda pasina|thanda paseena)\b",
+        r"\b(ghabrahat|bechaini|uneasiness|sweating|pasina|paseena|cold sweat|thanda+\s+pas[ie]+na+)\b",
         r"\bheart attack\b|\bcardiac\b|\bangina\b",
     ],
     "lex_stroke": [
@@ -180,7 +180,7 @@ LEXICON_PATTERNS: dict[str, list[str]] = {
         r"\b(chuna|lime|chemical|acid|tezaab|splash|harpi)\b.{0,20}\b(eye|aankh|aankhon)\b|\b(sudden loss of vision|achanak dikhna band|roshni chali|roshanee.*chalee|achaanak.*roshanee|blind suddenly|vision.*lost|dikhna.*band)\b",
     ],
     "lex_burns_major": [
-        r"\b(burn|burnt|jal gay|jhalas|pure gecheh|aag se|boiling|garam pani|tel gir)\b",
+        r"\b(burn|burnt|jal\s+gay[aieo]*|jhalas|pure gecheh|aag se|boiling|garam pani|tel gir)\b",
     ],
     "lex_heat_stroke": [
         r"\b(heat.?stroke|loo lag|dhoop|sunstroke|very hot body)\b",

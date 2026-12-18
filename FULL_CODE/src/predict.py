@@ -48,15 +48,17 @@ def cost_optimal_actions(
     p_unassess: np.ndarray,
     safety_boost: float = 1.0,
     emerg_blend: float = 0.5,
+    abstain_thresh: float = 0.45,
 ) -> tuple[list[int | str], np.ndarray, np.ndarray]:
     """Choose action in {1, 2, 3, 4, 5, ABSTAIN} minimizing expected cost.
 
     Args:
         p_levels: (N, 5) calibrated probabilities for levels 1..5
         p_emerg_bin: (N,) calibrated binary emergency probability
-        p_unassess: (N,) probability that assessable == 0
+        p_unassess: (N,) calibrated probability that assessable == 0
         safety_boost: >= 1.0 multiplier on missed-emergency cost to enforce target recall
         emerg_blend: weight for blending binary emergency probability into P(L1+L2)
+        abstain_thresh: calibrated P(unassessable) floor before abstaining
     """
     n = len(p_levels)
     p = np.clip(p_levels.copy(), 1e-6, 1.0)
@@ -90,7 +92,7 @@ def cost_optimal_actions(
         if best_lvl == 2 and p_adj[i, 0] > p_adj[i, 1] and p_adj[i, 0] >= 0.35:
             best_lvl = 1
 
-        if (p_unassess[i] >= 0.40 or p_em[i] < 0.35) and cost_abstain[i] <= exp_costs[i, best_lvl - 1]:
+        if p_unassess[i] >= abstain_thresh and cost_abstain[i] <= exp_costs[i, best_lvl - 1]:
             actions.append("ABSTAIN")
             confs[i] = float(max(p_unassess[i], 0.5))
         else:
@@ -121,8 +123,10 @@ class TriageEngine:
         self.hgb_unassess = bundle["hgb_unassess"]
         self.cal_level_isos = bundle["cal_level_isos"]
         self.cal_emerg_iso = bundle["cal_emerg_iso"]
+        self.cal_unassess_iso = bundle.get("cal_unassess_iso")
         self.safety_boost = float(bundle.get("safety_boost", 1.15))
         self.emerg_blend = float(bundle.get("emerg_blend", 0.5))
+        self.abstain_thresh = float(bundle.get("abstain_thresh", 0.45))
         # Pre-stack the 30 one-vs-rest linear red-flag models into a single matrix for fast inference
         self._rf_active_idx: list[int] = []
         rf_weights: list[np.ndarray] = []
@@ -262,10 +266,19 @@ class TriageEngine:
         raw_em = self.hgb_emerg.predict_proba(X_meta)[:, 1]
         cal_em = np.clip(self.cal_emerg_iso.transform(raw_em), 1e-6, 0.9999)
 
-        p_unassess = self.hgb_unassess.predict_proba(X_meta)[:, 1]
+        raw_un = self.hgb_unassess.predict_proba(X_meta)[:, 1]
+        if self.cal_unassess_iso is not None:
+            p_unassess = np.clip(self.cal_unassess_iso.transform(raw_un), 1e-6, 0.9999)
+        else:
+            p_unassess = raw_un
 
         ml_actions, base_confs, p_adj = cost_optimal_actions(
-            cal_lvl, cal_em, p_unassess, safety_boost=self.safety_boost, emerg_blend=self.emerg_blend
+            cal_lvl,
+            cal_em,
+            p_unassess,
+            safety_boost=self.safety_boost,
+            emerg_blend=self.emerg_blend,
+            abstain_thresh=self.abstain_thresh,
         )
 
         # Department probabilities
