@@ -238,6 +238,11 @@ export interface MetricsPayload {
 }
 
 const TOKEN_STORAGE_KEY = "tg_clinician_token";
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+
+export function apiUrl(path: string): string {
+  return path.startsWith("http") ? path : `${API_BASE_URL}${path}`;
+}
 
 export function getClinicianToken(): string | null {
   try {
@@ -266,7 +271,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (token && !headers.has("X-Clinician-Token")) {
     headers.set("X-Clinician-Token", token);
   }
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(apiUrl(url), { ...init, headers });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try {

@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: triageguard-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r FULL_CODE/requirements.lock
+    startCommand: python -m uvicorn FULL_CODE.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.2
+      - key: TRIAGEGUARD_HOST
+        value: 0.0.0.0
+      - key: TRIAGEGUARD_DEBUG
+        value: "false"
+      - key: TRIAGEGUARD_AUTH_REQUIRED
+        value: "true"
+      - key: TRIAGEGUARD_CLINICIAN_PIN
+        value: "2026"
+      - key: TRIAGEGUARD_SESSION_SECRET
+        generateValue: true
+      - key: TRIAGEGUARD_DB_PATH
+        value: /tmp/triageguard.db
+      - key: TRIAGEGUARD_CORS_ORIGINS
+        value: https://triageguard1.vercel.app,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173
+      - key: TRIAGEGUARD_LLM_PROVIDER
+        value: auto
+      - key: GROQ_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

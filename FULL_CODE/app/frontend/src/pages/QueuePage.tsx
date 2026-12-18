@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
 import { Activity, AlertCircle, Check, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { api, type QueueItem } from "../api/client";
+import { api, apiUrl, type QueueItem } from "../api/client";
 import { buildDashboardTimeline } from "../animations/timelines";
 import { LevelBadge } from "../components/LevelBadge";
 
@@ -58,7 +58,7 @@ export function QueuePage() {
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const es = new EventSource("/queue/stream");
+    const es = new EventSource(apiUrl("/queue/stream"));
     es.onopen = () => setLiveConnected(true);
     es.onmessage = (evt) => {
       try {

@@ -113,6 +113,8 @@ def test_fallback_mode_metrics_triage_and_queue():
         assert client.post("/triage", json={"age_years": 30, "sex": "INVALID"}).status_code == 422
         allowed = client.get("/health", headers={"Origin": "http://127.0.0.1:8000"})
         assert allowed.headers.get("access-control-allow-origin") == "http://127.0.0.1:8000"
+        vercel_allowed = client.get("/health", headers={"Origin": "https://triageguard1.vercel.app"})
+        assert vercel_allowed.headers.get("access-control-allow-origin") == "https://triageguard1.vercel.app"
         blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
         assert "access-control-allow-origin" not in blocked.headers
 
@@ -250,6 +252,8 @@ def test_api_endpoints_auth_persistence_and_voice_assistant():
 
         allowed = client.get("/health", headers={"Origin": "http://127.0.0.1:8000"})
         assert allowed.headers.get("access-control-allow-origin") == "http://127.0.0.1:8000"
+        vercel_allowed = client.get("/health", headers={"Origin": "https://triageguard1.vercel.app"})
+        assert vercel_allowed.headers.get("access-control-allow-origin") == "https://triageguard1.vercel.app"
         blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
         assert "access-control-allow-origin" not in blocked.headers
 
