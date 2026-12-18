@@ -23,11 +23,13 @@ TriageGuard solves this in under 200 ms per patient:
 ```text
 TriageGuard/
 ├── .github/workflows/ci.yml      # Automated pytest + frontend build + layout CI checks
+├── LICENSE                       # MIT License for TriageGuard application source code
 ├── README.md                     # Setup, architecture, metrics, security, AI & originality declarations
 ├── .env.example                  # Sample environment variables (copy to .env locally; never commit .env)
 ├── .gitignore                    # Excludes data/, models/, .env*, *.db, .venv/, node_modules/, dist/
 ├── pyproject.toml                # Project metadata, pytest and ruff configuration
 ├── render.yaml                   # Render Python web service Blueprint for FastAPI backend
+├── vercel.json                   # Root Vercel fallback config targeting FULL_CODE/app/frontend
 ├── submission/
 │   └── H1_predictions.csv        # Validated 8,872-row test submission (committed)
 └── FULL_CODE/
@@ -222,5 +224,7 @@ git archive --format=zip --prefix=ZE26H04_H1/ HEAD -o ZE26H04_H1.zip
 - **Open-Source Python Libraries**: `numpy` (BSD-3-Clause), `pandas` (BSD-3-Clause), `scikit-learn` (BSD-3-Clause), `scipy` (BSD-3-Clause), `joblib` (BSD-3-Clause), `fastapi` (MIT), `uvicorn` (BSD-3-Clause), `pydantic` (MIT), `python-multipart` (Apache-2.0), `pytest` (MIT), `httpx` (BSD-3-Clause).
 - **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` (MIT), `typescript` (Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
 
-### Originality Declaration
+### Originality Declaration & License
 All application code in `FULL_CODE/src/`, `FULL_CODE/app/`, and `FULL_CODE/tests/` was written specifically for **TalentAP Hackathon 2026 (Problem HC-01/H1)** by **Team `ZE26H04`**. No application code was copied from other teams or reused from past projects/hackathons.
+
+This repository is released under the [MIT License](LICENSE).

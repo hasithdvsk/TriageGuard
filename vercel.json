@@ -1,0 +1,9 @@
+{
+  "framework": "vite",
+  "installCommand": "cd FULL_CODE/app/frontend && npm ci",
+  "buildCommand": "cd FULL_CODE/app/frontend && npm run build",
+  "outputDirectory": "FULL_CODE/app/frontend/dist",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
