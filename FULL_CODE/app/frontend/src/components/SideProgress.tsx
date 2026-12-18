@@ -1,11 +1,11 @@
 interface SideProgressProps {
   scenes: Array<{ id: string; label: string }>;
   activeIndex: number;
-  isDarkScene: boolean;
+  isDarkScene?: boolean;
   onSelect: (index: number) => void;
 }
 
-export function SideProgress({ scenes, activeIndex, isDarkScene, onSelect }: SideProgressProps) {
+export function SideProgress({ scenes, activeIndex, onSelect }: SideProgressProps) {
   return (
     <aside
       aria-label="Landing scene progress"
@@ -13,8 +13,8 @@ export function SideProgress({ scenes, activeIndex, isDarkScene, onSelect }: Sid
     >
       {scenes.map((scene, idx) => {
         const active = idx === activeIndex;
-        const textColor = isDarkScene ? "var(--dark-ink)" : "var(--ink)";
-        const mutedColor = isDarkScene ? "rgba(247,247,245,0.55)" : "var(--muted)";
+        const textColor = "var(--ink)";
+        const mutedColor = "var(--muted)";
         return (
           <button
             key={scene.id}

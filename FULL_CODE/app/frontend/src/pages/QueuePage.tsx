@@ -1,6 +1,8 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useGSAP } from "@gsap/react";
 import { Activity, AlertCircle, Check, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { api, type OverrideRecord, type QueueItem } from "../api/client";
+import { buildDashboardTimeline } from "../animations/timelines";
 import { LevelBadge } from "../components/LevelBadge";
 
 const DOCTOR_BAYS = ["", "Doctor 1", "Doctor 2", "Casualty Bay"];
@@ -14,6 +16,15 @@ export function QueuePage() {
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
+  const pageRef = useRef<HTMLElement>(null);
+
+  useGSAP(
+    () => {
+      if (!pageRef.current) return;
+      buildDashboardTimeline(pageRef.current);
+    },
+    { scope: pageRef },
+  );
 
   // Re-triage inline state
   const [retriageId, setRetriageId] = useState<string | null>(null);
@@ -132,10 +143,10 @@ export function QueuePage() {
   const fcfsRank = new Map(fcfsQueue.map((item, idx) => [item.visit_id, idx + 1]));
 
   return (
-    <main className="py-10">
+    <main ref={pageRef} className="py-10">
       <div className="tg-container">
         <div className="tg-grid">
-          <div className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
+          <div data-dash-header className="col-span-12 flex flex-wrap items-end justify-between gap-4 pb-5 border-b" style={{ borderColor: "var(--line)" }}>
             <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
@@ -195,7 +206,7 @@ export function QueuePage() {
 
           {/* Left: TriageGuard Priority Queue */}
           <section className="col-span-12 lg:col-span-6">
-            <div className="tg-card p-6">
+            <div data-dash-card className="tg-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   TriageGuard Priority Queue
@@ -297,7 +308,7 @@ export function QueuePage() {
                             <input type="number" step="any" placeholder="HR" value={rtPulse} onChange={(e) => setRtPulse(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
                             <input type="number" step="any" placeholder="Temp" value={rtTemp} onChange={(e) => setRtTemp(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
                             <input type="number" step="any" placeholder="SpO2" value={rtSpo2} onChange={(e) => setRtSpo2(e.target.value)} className="rounded border px-2 py-1 text-xs" style={{ borderColor: "var(--line)", backgroundColor: "var(--surface)" }} />
-                            <button type="submit" className="col-span-5 rounded-full py-1.5 text-xs font-semibold border-0 cursor-pointer" style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}>
+                            <button type="submit" className="col-span-5 rounded-full py-1.5 text-xs font-semibold border-0 cursor-pointer" style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}>
                               Re-run triage with updated vitals
                             </button>
                           </form>
@@ -312,7 +323,7 @@ export function QueuePage() {
 
           {/* Right: FCFS Order */}
           <section className="col-span-12 lg:col-span-6">
-            <div className="tg-card p-6">
+            <div data-dash-card className="tg-card p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                   First-Come, First-Served (FCFS)
@@ -358,7 +369,7 @@ export function QueuePage() {
 
           {/* Clinician Overrides Log */}
           <section className="col-span-12">
-            <div className="tg-card p-6">
+            <div data-dash-card className="tg-card p-6">
               <h2 className="type-24 font-heading mb-3" style={{ color: "var(--ink)" }}>
                 Clinician Override Audit Log (SQLite Persistent)
               </h2>

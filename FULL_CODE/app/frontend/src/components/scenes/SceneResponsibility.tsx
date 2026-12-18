@@ -26,8 +26,8 @@ export function SceneResponsibility() {
             <div data-resp-item className="flex flex-wrap items-center gap-4 pt-2">
               <Link
                 to="/triage"
-                className="inline-flex items-center gap-2.5 rounded-full px-6 py-3.5 text-sm font-semibold no-underline"
-                style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                className="inline-flex items-center gap-2.5 rounded-full px-6 py-3.5 text-sm font-semibold no-underline transition-transform hover:scale-[1.02]"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
               >
                 <span>Open /triage tool</span>
                 <ArrowRight size={16} aria-hidden="true" />
@@ -36,7 +36,7 @@ export function SceneResponsibility() {
                 to="/queue"
                 className="inline-flex items-center gap-2.5 rounded-full border px-6 py-3.5 text-sm font-medium no-underline"
                 style={{
-                  borderColor: "rgba(247, 247, 245, 0.25)",
+                  borderColor: "var(--olive)",
                   color: "var(--dark-ink)",
                 }}
               >

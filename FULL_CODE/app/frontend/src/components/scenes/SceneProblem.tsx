@@ -14,7 +14,7 @@ export function SceneProblem() {
             <span className="type-14 font-medium uppercase tracking-wider" style={{ color: "var(--muted)" }}>
               02 · The Bottleneck
             </span>
-            <h2 className="type-40 font-heading" style={{ color: "var(--ink)" }}>
+            <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               800 walk-ins a day. Two doctors. First-come, first-served.
             </h2>
             <p className="type-18 max-w-xl" style={{ color: "var(--muted)" }}>

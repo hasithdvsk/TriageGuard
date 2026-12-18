@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRight, MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
 import { api, type ChatResponse, type ProviderStatus } from "../api/client";
 import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
+import { animateRevealElement } from "../animations/timelines";
 import { LevelBadge } from "./LevelBadge";
 
 interface ChatTurn {
@@ -43,10 +44,17 @@ export function VoiceAssistantWidget() {
 
   const sessionRef = useRef<{ stop: () => void } | null>(null);
   const listEndRef = useRef<HTMLDivElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, open]);
+
+  useEffect(() => {
+    if (open) {
+      animateRevealElement(drawerRef.current);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -184,9 +192,10 @@ export function VoiceAssistantWidget() {
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
       {open && (
         <section
+          ref={drawerRef}
           aria-label="TriageGuard Multilingual Voice and Chat Assistant"
-          className="tg-card w-[calc(100vw-2.5rem)] max-w-md flex flex-col overflow-hidden"
-          style={{ maxHeight: "min(82vh, 650px)", boxShadow: "0 16px 40px rgba(17, 24, 39, 0.16)" }}
+          className="tg-card tg-brass-frame w-[calc(100vw-2.5rem)] max-w-md flex flex-col overflow-hidden"
+          style={{ maxHeight: "min(82vh, 650px)", boxShadow: "0 22px 54px rgba(0, 0, 0, 0.65)" }}
         >
           {/* Header */}
           <div
@@ -281,7 +290,7 @@ export function VoiceAssistantWidget() {
                   style={{
                     backgroundColor: active ? "var(--accent)" : "var(--bg)",
                     borderColor: active ? "var(--accent)" : "var(--line)",
-                    color: active ? "#FFFFFF" : "var(--ink)",
+                    color: active ? "var(--accent-ink)" : "var(--ink)",
                   }}
                 >
                   {l.short}
@@ -316,7 +325,7 @@ export function VoiceAssistantWidget() {
                   className="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed max-w-[90%]"
                   style={{
                     backgroundColor: turn.role === "user" ? "var(--accent)" : "var(--surface)",
-                    color: turn.role === "user" ? "#FFFFFF" : "var(--ink)",
+                    color: turn.role === "user" ? "var(--accent-ink)" : "var(--ink)",
                     border: turn.role === "user" ? "none" : "1px solid var(--line)",
                   }}
                 >
@@ -341,7 +350,7 @@ export function VoiceAssistantWidget() {
                         navigate("/triage", { state: { prefill: turn.response?.triage_preview?.intake_prefill } });
                       }}
                       className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold border-0 cursor-pointer"
-                      style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                     >
                       <span>Open in Triage Desk</span>
                       <ArrowRight size={12} aria-hidden="true" />
@@ -397,7 +406,7 @@ export function VoiceAssistantWidget() {
               style={{
                 borderColor: listening ? "var(--l1)" : "var(--line)",
                 backgroundColor: listening ? "var(--l1)" : "var(--bg)",
-                color: listening ? "#FFFFFF" : "var(--ink)",
+                color: listening ? "var(--accent-ink)" : "var(--ink)",
               }}
             >
               {listening ? <MicOff size={16} /> : <Mic size={16} />}
@@ -418,7 +427,7 @@ export function VoiceAssistantWidget() {
               disabled={sending || !input.trim()}
               aria-label="Send message"
               className="rounded-full p-2 border-0 cursor-pointer shrink-0 disabled:opacity-50"
-              style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
             >
               <Send size={15} />
             </button>
@@ -431,11 +440,11 @@ export function VoiceAssistantWidget() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label="Toggle multilingual voice assistant and chatbot"
-        className="inline-flex items-center gap-2.5 rounded-full px-5 py-3 text-sm font-semibold border-0 cursor-pointer"
+        className="tg-brass-frame inline-flex items-center gap-2.5 rounded-full px-5 py-3 text-sm font-semibold cursor-pointer"
         style={{
-          backgroundColor: "var(--dark-bg)",
-          color: "var(--dark-ink)",
-          boxShadow: "0 10px 26px rgba(17, 24, 39, 0.22)",
+          backgroundColor: "var(--surface)",
+          color: "var(--ink)",
+          boxShadow: "0 14px 32px rgba(0, 0, 0, 0.55)",
         }}
       >
         <Mic size={16} style={{ color: "var(--accent)" }} aria-hidden="true" />

@@ -49,9 +49,9 @@ export function TopNav() {
 
   return (
     <header
-      className="sticky top-0 z-40 border-b"
+      className="sticky top-0 z-40 border-b backdrop-blur-md"
       style={{
-        backgroundColor: "var(--bg)",
+        backgroundColor: "rgba(5, 5, 6, 0.9)",
         borderColor: "var(--line)",
       }}
     >
@@ -94,7 +94,7 @@ export function TopNav() {
               style={{
                 backgroundColor: authenticated ? "var(--surface)" : "var(--dark-bg)",
                 color: authenticated ? "var(--l4)" : "var(--dark-ink)",
-                border: `1px solid ${authenticated ? "var(--l4)" : "var(--dark-bg)"}`,
+                border: `1px solid ${authenticated ? "var(--olive)" : "var(--brass)"}`,
               }}
               title={authenticated ? `Signed in as ${clinicianName} (click to lock)` : "Unlock nurse/doctor override & queue actions"}
             >
@@ -157,7 +157,7 @@ export function TopNav() {
             <button
               type="submit"
               className="rounded-full px-4 py-1.5 text-xs font-semibold border-0 cursor-pointer"
-              style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
             >
               Unlock
             </button>

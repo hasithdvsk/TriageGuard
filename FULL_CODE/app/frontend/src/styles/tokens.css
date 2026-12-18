@@ -1,22 +1,29 @@
 :root {
-  /* Core palette (strictly constrained to design system) */
-  --bg: #F7F7F5;
-  --surface: #FFFFFF;
-  --ink: #111827;
-  --muted: #6B7280;
-  --line: #E5E7EB;
-  --accent: #2563EB;
+  /* Core 3-family luxury theme inspired by Image 1 (#171717, #06110C, #A31C1B) & Image 2 (#050506, #7D8B5E, #D9A53A) */
+  --bg: #050506;
+  --surface: #171717;
+  --surface-elevated: #1E211F;
+  --forest: #06110C;
+  --olive: #7D8B5E;
+  --brass: #D9A53A;
+  --crimson: #A31C1B;
 
-  /* Dark section tokens (max 2 sections site-wide) */
-  --dark-bg: #0B1220;
-  --dark-ink: #F7F7F5;
+  --ink: #F3F4F0;
+  --muted: #A3AD9E;
+  --line: rgba(125, 139, 94, 0.26);
+  --accent: #D9A53A;
+  --accent-ink: #050506;
 
-  /* Triage level badge tokens (used ONLY on level badges) */
-  --l1: #D92D20;
-  --l2: #F79009;
+  /* Alternating Forest-Green section tokens */
+  --dark-bg: #06110C;
+  --dark-ink: #F3F4F0;
+
+  /* Triage level badge tokens (high-contrast clinical coding harmonized to theme) */
+  --l1: #A31C1B;
+  --l2: #D9A53A;
   --l3: #EAB308;
-  --l4: #16A34A;
-  --l5: #64748B;
+  --l4: #7D8B5E;
+  --l5: #525B54;
 
   /* Typography */
   --font-heading: "Space Grotesk", system-ui, -apple-system, sans-serif;
@@ -29,10 +36,10 @@
   --text-18: 1.125rem;
   --text-14: 0.875rem;
 
-  /* Grid & Geometry (8px unit, 12-col, 1200px max) */
+  /* Grid & Geometry */
   --container-max: 1200px;
   --gutter: 24px;
   --radius-card: 16px;
   --radius-badge: 999px;
-  --shadow-subtle: 0 1px 2px rgba(17, 24, 39, 0.06);
+  --shadow-subtle: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
