@@ -90,32 +90,21 @@ export function TopNav() {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-4">
           {authRequired && (
             <button
               type="button"
               onClick={() => (authenticated ? api.logout() : setAuthModal((v) => !v))}
-              className="tg-badge cursor-pointer"
-              style={{
-                backgroundColor: authenticated ? "var(--surface)" : "var(--dark-bg)",
-                color: authenticated ? "var(--l4)" : "var(--dark-ink)",
-                border: `1px solid ${authenticated ? "var(--olive)" : "var(--brass)"}`,
-              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium bg-transparent border-0 p-0 cursor-pointer"
+              style={{ color: authenticated ? "#A5B881" : "var(--brass)" }}
               title={authenticated ? `Signed in as ${clinicianName} (click to lock)` : "Unlock nurse/doctor override & queue actions"}
             >
-              {authenticated ? <Unlock size={12} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
+              {authenticated ? <Unlock size={13} aria-hidden="true" /> : <Lock size={13} aria-hidden="true" />}
               <span>{authenticated ? "Clinician Unlocked" : "Clinician Lock"}</span>
             </button>
           )}
 
-          <span
-            className="tg-badge hidden sm:inline-flex"
-            style={{
-              backgroundColor: "var(--surface)",
-              color: "var(--muted)",
-              border: "1px solid var(--line)",
-            }}
-          >
+          <span className="text-[11px] hidden sm:inline" style={{ color: "var(--muted)" }}>
             Not for clinical use
           </span>
 

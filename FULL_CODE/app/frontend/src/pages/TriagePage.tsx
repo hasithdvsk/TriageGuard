@@ -581,9 +581,8 @@ export function TriagePage() {
                     {result.triage_level === "ABSTAIN" && (
                       <div
                         role="alert"
-                        className="rounded-xl border p-4 flex items-start gap-3"
+                        className="border-l-2 pl-4 py-1 flex items-start gap-3"
                         style={{
-                          backgroundColor: "var(--forest)",
                           color: "var(--brass)",
                           borderColor: "var(--brass)",
                         }}
@@ -603,22 +602,16 @@ export function TriagePage() {
                     {/* Top Summary */}
                     <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-5" style={{ borderColor: "var(--line)" }}>
                       <div className="flex flex-col gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-3">
                           <LevelBadge level={result.triage_level} size="lg" />
                           {result.token_no && (
-                            <span
-                              className="tg-badge font-mono"
-                              style={{ backgroundColor: "var(--bg)", color: "var(--ink)", border: "1px solid var(--line)" }}
-                            >
+                            <span className="text-xs font-mono" style={{ color: "var(--muted)" }}>
                               Token #{result.token_no}
                             </span>
                           )}
                           {result.was_escalated_by_rule && (
-                            <span
-                              className="tg-badge"
-                              style={{ backgroundColor: "var(--bg)", color: "var(--ink)", border: "1px solid var(--ink)" }}
-                            >
-                              Escalated by rule
+                            <span className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                              · Escalated by safety rule
                             </span>
                           )}
                         </div>
@@ -746,14 +739,11 @@ export function TriagePage() {
                           <Sparkles size={14} style={{ color: "var(--accent)" }} aria-hidden="true" />
                           <span>Top ML risk signals</span>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-mono">
                           {result.ml_explanations.map((ex) => (
-                            <span
-                              key={ex.feature}
-                              className="tg-badge font-mono"
-                              style={{ backgroundColor: "var(--bg)", border: "1px solid var(--line)", color: "var(--ink)" }}
-                            >
-                              {ex.feature} (+{ex.weight.toFixed(2)})
+                            <span key={ex.feature} style={{ color: "var(--ink)" }}>
+                              {ex.feature}{" "}
+                              <span style={{ color: "var(--accent)" }}>(+{ex.weight.toFixed(2)})</span>
                             </span>
                           ))}
                         </div>
@@ -856,8 +846,8 @@ export function TriagePage() {
                         <div className="mt-3 space-y-3">
                           {!hasToken && (
                             <div
-                              className="rounded-lg border p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                              style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)" }}
+                              className="border-b pb-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                              style={{ borderColor: "var(--line)" }}
                             >
                               <span className="inline-flex items-center gap-1.5" style={{ color: "var(--muted)" }}>
                                 <Lock size={12} aria-hidden="true" />
