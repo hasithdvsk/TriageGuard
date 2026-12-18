@@ -1,4 +1,4 @@
-"""Multilingual voice & text query assistant for TriageGuard (offline, deterministic + ML)."""
+"""Multilingual voice & text query assistant supporting EN, HI/Hinglish, TA, TE, MR, BN."""
 from __future__ import annotations
 
 import re
@@ -16,7 +16,52 @@ _HINGLISH_CUES = {
     "batao", "bataiye", "madad", "mareez", "katar", "dawai", "zukaam", "khoon",
 }
 
-_GREETING_RE = re.compile(r"^(hi|hello|hey|namaste|namaskar|hola|vanakkam|help|madad)\b", re.I)
+_GREETING_RE = re.compile(r"^(hi|hello|hey|namaste|namaskar|hola|vanakkam|namaskaram|nomoshkar|help|madad)\b", re.I)
+
+_LOCALIZED_MESSAGES: dict[str, dict[str, str]] = {
+    "en-IN": {
+        "help": "Hello! I am the TriageGuard multilingual voice & chat assistant. Ask about patient symptoms, live queue priority, validation metrics, departments, or safety rules.",
+        "abstain": "ABSTAIN triggers when the chief complaint is uninformative and 1 or fewer vitals are usable, routing the patient immediately to the Duty Triage Nurse.",
+        "queue_empty": "The OPD priority queue is currently empty.",
+        "queue_prefix": "There are currently {n} patients in the priority OPD queue.",
+        "triage_prefix": "Preliminary assist assessment: Level {lvl} -> {dept} (confidence {conf}%, {ms} ms).",
+    },
+    "hi-IN": {
+        "help": "Namaste! Main TriageGuard multilingual voice aur chat assistant hoon. Aap symptoms, live queue, validation metrics, ya safety rules ke baare mein pooch sakte hain.",
+        "abstain": "ABSTAIN tab hota hai jab complaint clear na ho aur 1 ya kam vital usable ho — mareez ko turant Duty Triage Nurse ke paas bheja jaata hai.",
+        "queue_empty": "OPD priority queue abhi khaali hai.",
+        "queue_prefix": "Abhi priority waiting queue mein {n} mareez waiting hain.",
+        "triage_prefix": "Prathamik aakalan: Level {lvl}, vibhag: {dept} (confidence {conf}%, {ms} ms). Kripya nurse/doctor se confirm karein.",
+    },
+    "ta-IN": {
+        "help": "வணக்கம்! நான் TriageGuard பன்மொழி குரல் மற்றும் அரட்டை உதவியாளர். அறிகுறிகள், வரிசை நிலை, அளவீடுகள் அல்லது பாதுகாப்பு விதிகளைக் கேட்கலாம்.",
+        "abstain": "போதுமான அறிகுறி அல்லது உயிர் அளவீடுகள் இல்லாதபோது ABSTAIN செயல்படுத்தப்பட்டு நோயாளி உடனடியாக செவிலியரிடம் அனுப்பப்படுவார்.",
+        "queue_empty": "முன்னுரிமை வரிசை தற்போது காலியாக உள்ளது.",
+        "queue_prefix": "தற்போது முன்னுரிமை OPD வரிசையில் {n} நோயாளிகள் காத்திருக்கிறார்கள்.",
+        "triage_prefix": "ஆரம்ப மதிப்பீடு: நிலை {lvl} -> {dept} (நம்பகத்தன்மை {conf}%, {ms} ms). மருத்துவரிடம் உறுதிப்படுத்தவும்.",
+    },
+    "te-IN": {
+        "help": "నమస్కారం! నేను TriageGuard బహుభాషా వాయిస్ మరియు చాట్ అసిస్టెంట్. లక్షణాలు, లైవ్ క్యూ స్థితి, మెట్రిక్స్ లేదా సేఫ్టీ నియమాలను అడగండి.",
+        "abstain": "సరైన లక్షణాలు లేదా వైటల్స్ లేనప్పుడు ABSTAIN ట్రిగ్గర్ అవుతుంది — రోగిని వెంటనే డ్యూటీ నర్సు వద్దకు పంపుతారు.",
+        "queue_empty": "ప్రస్తుతం ప్రాధాన్యత క్యూ ఖాళీగా ఉంది.",
+        "queue_prefix": "ప్రస్తుతం OPD ప్రాధాన్యత క్యూలో {n} మంది రోగులు వేచి ఉన్నారు.",
+        "triage_prefix": "ప్రాథమిక అంచనా: లెవెల్ {lvl} -> {dept} (నమ్మకం {conf}%, {ms} ms). నర్సు/డాక్టర్‌తో నిర్ధారించండి.",
+    },
+    "mr-IN": {
+        "help": "नमस्कार! मी TriageGuard बहुभाषिक व्हॉइस आणि चॅट सहाय्यक आहे. लक्षणे, थेट रांग, मेट्रिक्स किंवा सुरक्षा नियमांबद्दल विचारा.",
+        "abstain": "तक्रार अस्पष्ट असल्यास आणि 1 किंवा त्यापेक्षा कमी व्हायटल्स उपलब्ध असल्यास ABSTAIN लागू होते आणि रुग्णाला त्वरित नर्सकडे पाठवले जाते.",
+        "queue_empty": "प्राधान्य OPD रांग सध्या रिकामी आहे.",
+        "queue_prefix": "सध्या प्राधान्य OPD रांगेत {n} रुग्ण प्रतीक्षेत आहेत.",
+        "triage_prefix": "प्राथमिक मूल्यांकन: स्तर {lvl} -> {dept} (विश्वास {conf}%, {ms} ms). कृपया नर्स/डॉक्टरांकडून खात्री करा.",
+    },
+    "bn-IN": {
+        "help": "নমস্কার! আমি TriageGuard বহুভাষিক ভয়েস ও চ্যাট অ্যাসিস্ট্যান্ট। উপসর্গ, লাইভ কিউ, মেট্রিক্স বা সেফটি নিয়ম সম্পর্কে জিজ্ঞাসা করুন।",
+        "abstain": "উপসর্গ স্পষ্ট না হলে এবং ১টি বা তার কম ভাইটাল থাকলে ABSTAIN চালু হয় এবং রোগীকে সরাসরি নার্সের কাছে পাঠানো হয়।",
+        "queue_empty": "প্রায়োরিটি ওপিডি কিউ বর্তমানে খালি।",
+        "queue_prefix": "বর্তমানে প্রায়োরিটি ওপিডি কিউতে {n} জন রোগী অপেক্ষা করছেন।",
+        "triage_prefix": "প্রাথমিক মূল্যায়ন: লেভেল {lvl} -> {dept} (আত্মবিশ্বাস {conf}%, {ms} ms)। অনুগ্রহ করে নার্স/ডাক্তারের সাথে নিশ্চিত করুন।",
+    },
+}
 
 
 def detect_language(text: str, requested: str = "auto") -> str:
@@ -38,11 +83,11 @@ def detect_language(text: str, requested: str = "auto") -> str:
 
 
 def extract_intake_hints(text: str) -> dict[str, Any]:
-    """Safely extract optional age, sex, and vital numbers mentioned in speech/text."""
+    """Extract optional demographics, vitals, arrival mode, and comorbidities from speech/text."""
     low = text.lower()
     hints: dict[str, Any] = {}
 
-    age_m = re.search(r"\b(\d{1,3})\s*(?:years?|yrs?|yo|saal)\b", low)
+    age_m = re.search(r"\b(\d{1,3})\s*(?:years?|yrs?|y\b|yo\b|saal)", low)
     if age_m:
         age = int(age_m.group(1))
         if 0 <= age <= 120:
@@ -53,24 +98,49 @@ def extract_intake_hints(text: str) -> dict[str, Any]:
     elif re.search(r"\b(male|man|boy|purush|aadmi)\b", low):
         hints["sex"] = "M"
 
-    bp_m = re.search(r"\bbp\s*[:=]?\s*(\d{2,3})\s*/\s*(\d{2,3})\b", low)
+    if re.search(r"\b(pregnant|pregnancy|garbhvati)\b", low):
+        hints["pregnant"] = "Y"
+
+    if "ambulance" in low:
+        hints["arrival_mode"] = "ambulance-referred"
+    elif re.search(r"\b(family|brought by)\b", low):
+        hints["arrival_mode"] = "brought by family"
+
+    bp_m = re.search(r"\bbp\s*[:=]?\s*(\d{2,3})\s*(?:/|over|by)\s*(\d{2,3})\b", low)
     if bp_m:
         hints["bp_systolic"] = float(bp_m.group(1))
         hints["bp_diastolic"] = float(bp_m.group(2))
 
-    spo2_m = re.search(r"\b(?:spo2|oxygen|o2)\s*[:=]?\s*(\d{2,3})\s*%?\b", low)
+    spo2_m = re.search(r"\b(?:spo2|oxygen|o2)\s*(?:is|of|at|:|=)?\s*(\d{2,3})\s*%?\b", low)
     if spo2_m:
         hints["spo2_pct"] = float(spo2_m.group(1))
 
-    temp_m = re.search(r"\b(?:temp|temperature|fever|bukhar)\s*[:=]?\s*(\d{2,3}(?:\.\d+)?)\b", low)
+    temp_m = re.search(r"\b(?:temp|temperature|fever|bukhar)\s*(?:is|of|at|:|=)?\s*(\d{2,3}(?:\.\d+)?)\b", low)
     if temp_m:
         hints["temp_c"] = float(temp_m.group(1))
 
-    pulse_m = re.search(r"\b(?:pulse|hr|heart rate)\s*[:=]?\s*(\d{2,3})\b", low)
+    pulse_m = re.search(r"\b(?:pulse|hr|heart rate)\s*(?:is|of|at|:|=)?\s*(\d{2,3})\b", low)
     if pulse_m:
         hints["pulse_bpm"] = float(pulse_m.group(1))
 
+    conds: list[str] = []
+    if re.search(r"\b(diabet\w*|sugar|dm2?)\b", low):
+        conds.append("diabetes")
+    if re.search(r"\b(hypertension|htn|high bp)\b", low):
+        conds.append("HTN")
+    if re.search(r"\b(copd|asthma)\b", low):
+        conds.append("COPD/Asthma")
+    if "thyroid" in low:
+        conds.append("thyroid")
+    if conds:
+        hints["known_conditions"] = "; ".join(conds)
+
     return hints
+
+
+def _msg(lang: str, key: str, **kwargs: Any) -> str:
+    bundle = _LOCALIZED_MESSAGES.get(lang, _LOCALIZED_MESSAGES["en-IN"])
+    return bundle[key].format(**kwargs)
 
 
 def _handle_queue_query(service: TriageService, lang: str) -> dict[str, Any]:
@@ -80,16 +150,10 @@ def _handle_queue_query(service: TriageService, lang: str) -> dict[str, Any]:
         f"Token #{item['token_no']} (Level {item['triage_level']}, {item['department'] or 'Nurse ABSTAIN'})"
         for item in top
     )
-    if lang == "hi-IN":
-        reply = (
-            f"Abhi priority waiting queue mein {len(queue)} mareez waiting hain. "
-            + (f"Sabse pehle: {top_summary}." if top_summary else "Queue abhi khaali hai.")
-        )
+    if not queue:
+        reply = _msg(lang, "queue_empty")
     else:
-        reply = (
-            f"There are currently {len(queue)} patients in the priority OPD queue. "
-            + (f"Top priority: {top_summary}." if top_summary else "The queue is currently empty.")
-        )
+        reply = f"{_msg(lang, 'queue_prefix', n=len(queue))} Top: {top_summary}."
     return {
         "intent": "queue_status",
         "language": lang,
@@ -136,13 +200,13 @@ def _handle_reference_query(text: str, lang: str) -> dict[str, Any]:
             }
 
     if "abstain" in low:
-        reply = (
-            "ABSTAIN triggers when the chief complaint is uninformative and 1 or fewer vitals are usable, "
-            "or when expected-cost uncertainty is high — routing the patient immediately to the Duty Triage Nurse."
-            if lang != "hi-IN"
-            else "ABSTAIN tab hota hai jab complaint clear na ho aur 1 ya kam vital usable ho — mareez ko turant Duty Triage Nurse ke paas bheja jaata hai."
-        )
-        return {"intent": "abstain_rule", "language": lang, "reply": reply, "suggested_route": "/triage", "disclaimer": DISCLAIMER}
+        return {
+            "intent": "abstain_rule",
+            "language": lang,
+            "reply": _msg(lang, "abstain"),
+            "suggested_route": "/triage",
+            "disclaimer": DISCLAIMER,
+        }
 
     if "department" in low or "vibhag" in low:
         return {
@@ -170,13 +234,15 @@ def _handle_triage_query(req: ChatRequest, service: TriageService, lang: str) ->
     visit = IntakeVisit(
         age_years=req.age_years if req.age_years is not None else hints.get("age_years", 35),
         sex=req.sex or hints.get("sex", "M"),
-        arrival_mode="walk-in",
+        pregnant=hints.get("pregnant", ""),
+        arrival_mode=hints.get("arrival_mode", "walk-in"),
         bp_systolic=hints.get("bp_systolic"),
         bp_diastolic=hints.get("bp_diastolic"),
         pulse_bpm=hints.get("pulse_bpm"),
         temp_c=hints.get("temp_c"),
         spo2_pct=hints.get("spo2_pct"),
         chief_complaint=req.message,
+        known_conditions=hints.get("known_conditions", ""),
         add_to_queue=False,
     )
     res = service.assess_visit(visit)
@@ -184,19 +250,8 @@ def _handle_triage_query(req: ChatRequest, service: TriageService, lang: str) ->
     dept = res["department"] or "Direct Nurse Assessment (ABSTAIN)"
     rfs = res.get("red_flags", [])
 
-    if lang == "hi-IN":
-        rf_part = f" Detected red flags: {', '.join(rfs)}." if rfs else ""
-        reply = (
-            f"Prathamik aakalan (clinician-assist): Level {lvl}, vibhag: {dept} "
-            f"(confidence {round(res['confidence'] * 100)}%).{rf_part} "
-            "Kripya final faisle ke liye duty triage nurse ya doctor se confirm karein."
-        )
-    else:
-        rf_part = f" Red flags: {', '.join(rfs)}." if rfs else ""
-        reply = (
-            f"Preliminary assist assessment: Level {lvl} -> {dept} "
-            f"(confidence {round(res['confidence'] * 100)}%, {res['inference_ms']} ms).{rf_part}"
-        )
+    rf_part = f" Red flags: {', '.join(rfs)}." if rfs else ""
+    reply = _msg(lang, "triage_prefix", lvl=lvl, dept=dept, conf=round(res["confidence"] * 100), ms=res["inference_ms"]) + rf_part
 
     return {
         "intent": "symptom_triage",
@@ -209,6 +264,7 @@ def _handle_triage_query(req: ChatRequest, service: TriageService, lang: str) ->
             "red_flags": rfs,
             "fired_rules": res["fired_rules"],
             "data_quality_warnings": res["data_quality_warnings"],
+            "ml_explanations": res.get("ml_explanations", []),
             "intake_prefill": visit.model_dump(),
         },
         "suggested_route": "/triage",
@@ -224,13 +280,7 @@ def answer_query(req: ChatRequest, service: TriageService) -> dict[str, Any]:
     norm = normalize_text(text)
 
     if _GREETING_RE.match(text) or ("how does" in low and "work" in low) or "kaise kaam" in low:
-        reply = (
-            "Namaste! Main TriageGuard multilingual voice aur chat assistant hoon. "
-            "Aap symptoms (English/Hindi/Hinglish), live queue, validation metrics, ya clinical rules ke baare mein pooch sakte hain."
-            if lang == "hi-IN"
-            else "Hello! I am the TriageGuard multilingual voice & chat assistant. Ask about patient symptoms (English, Hindi/Hinglish, or Indic text), live queue priority, validation metrics, departments, or safety rules."
-        )
-        return {"intent": "help", "language": lang, "reply": reply, "disclaimer": DISCLAIMER}
+        return {"intent": "help", "language": lang, "reply": _msg(lang, "help"), "disclaimer": DISCLAIMER}
 
     if any(k in low for k in ("queue", "waiting", "fcfs", "next patient", "token", "katar", "kitne mareez")):
         return _handle_queue_query(service, lang)
@@ -248,8 +298,6 @@ def answer_query(req: ChatRequest, service: TriageService) -> dict[str, Any]:
     return {
         "intent": "clarify",
         "language": lang,
-        "reply": (
-            "Ask me about patient symptoms (with optional age/vitals), live queue status, validation metrics, or red-flag/ABSTAIN rules."
-        ),
+        "reply": _msg(lang, "help"),
         "disclaimer": DISCLAIMER,
     }

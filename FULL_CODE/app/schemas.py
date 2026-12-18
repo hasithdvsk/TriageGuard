@@ -31,6 +31,24 @@ class BatchRequest(BaseModel):
     """Bounded batch triage request."""
 
     visits: list[IntakeVisit] = Field(..., min_length=1, max_length=500)
+    add_to_queue: bool = False
+
+
+class RetriageRequest(BaseModel):
+    """Updated vitals or complaint for re-triaging a waiting OPD patient."""
+
+    bp_systolic: float | None = Field(default=None, ge=-20, le=1500, allow_inf_nan=False)
+    bp_diastolic: float | None = Field(default=None, ge=-20, le=1500, allow_inf_nan=False)
+    pulse_bpm: float | None = Field(default=None, ge=-20, le=1500, allow_inf_nan=False)
+    temp_c: float | None = Field(default=None, ge=-20, le=1500, allow_inf_nan=False)
+    spo2_pct: float | None = Field(default=None, ge=-20, le=1500, allow_inf_nan=False)
+    chief_complaint: str | None = Field(default=None, max_length=1000)
+
+
+class AssignDoctorRequest(BaseModel):
+    """Assign a waiting patient to an OPD doctor bay."""
+
+    assigned_doctor: Literal["", "Doctor 1", "Doctor 2", "Casualty Bay"] = ""
 
 
 class OverrideRequest(BaseModel):
@@ -51,3 +69,9 @@ class ChatRequest(BaseModel):
     age_years: int | None = Field(default=None, ge=0, le=120)
     sex: Literal["M", "F", "Other"] | None = None
 
+
+class LoginRequest(BaseModel):
+    """PIN login payload for unlocking clinician queue/override actions."""
+
+    pin: str = Field(..., min_length=1, max_length=64)
+    clinician_name: str = Field(default="Duty Triage Nurse", min_length=1, max_length=100)

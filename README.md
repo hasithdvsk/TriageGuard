@@ -10,6 +10,7 @@ TriageGuard is a hybrid **deterministic clinical rules + calibrated ML + expecte
 
 ```text
 TriageGuard/
+├── .github/workflows/ci.yml      # Automated pytest + frontend build + layout CI checks
 ├── README.md                     # Setup, architecture, metrics, security, AI & originality declarations
 ├── .env.example                  # Sample environment variables (copy to .env locally; never commit .env)
 ├── .gitignore                    # Excludes data/, models/, .env, .venv/, node_modules/, dist/
@@ -32,11 +33,14 @@ TriageGuard/
     │   ├── validator.py          # Submission validator mirroring evaluate.py format checks
     │   └── queue_sim.py          # Stretch goal: 2-doctor FCFS vs Priority queue simulation
     ├── app/                      # Interface & service orchestration
-    │   ├── main.py               # FastAPI HTTP interface layer (routes, lifespan, restricted CORS)
+    │   ├── main.py               # FastAPI HTTP interface layer (routes, lifespan, SSE, restricted CORS)
+    │   ├── auth.py               # HMAC clinician PIN session auth for overrides & queue actions
+    │   ├── db.py                 # Parameterized SQLite repository (queue visits + override audit log)
+    │   ├── schema.sql            # Tracked SQLite database schema (DB files stay in gitignored models/)
     │   ├── schemas.py            # Pydantic request validation (types, bounds, lengths, enums)
-    │   ├── service.py            # Pure triage/queue/override service logic (unit-testable)
-    │   ├── assistant.py          # Multilingual voice & chat query router (EN/HI/Hinglish/Indic)
-    │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + Lenis UI (+ package-lock.json)
+    │   ├── service.py            # Pure triage/queue/retriage/SLA/override service logic
+    │   ├── assistant.py          # Multilingual voice & chat router (EN/HI/TA/TE/MR/BN) + intake parser
+    │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + PWA (+ package-lock.json)
     │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
     └── tests/                    # Unit, security/validation & FastAPI integration tests
         ├── test_api.py           # Service logic, endpoint contracts, input validation & CORS checks
@@ -72,10 +76,14 @@ Copy `.env.example` to `.env` if you need to override defaults (`.env` is exclud
 | `TRIAGEGUARD_DATA_DIR` | `./data` | Directory holding `intake_train.csv`, `intake_test.csv`, `arrival_log.csv`, etc. |
 | `TRIAGEGUARD_MODELS_DIR` | `./models` | Directory for trained `triage_bundle.joblib`, metrics JSON, and override log |
 | `TRIAGEGUARD_SUBMISSION_PATH` | `./submission/H1_predictions.csv` | Output path for validated test predictions |
+| `TRIAGEGUARD_DB_PATH` | `./models/triageguard.db` | SQLite database file for queue & override persistence (gitignored) |
 | `TRIAGEGUARD_HOST` | `127.0.0.1` | FastAPI bind host |
 | `TRIAGEGUARD_PORT` | `8000` | FastAPI bind port |
 | `TRIAGEGUARD_DEBUG` | `false` | Enables/disables FastAPI debug mode (`false` in production) |
 | `TRIAGEGUARD_CORS_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173` | Comma-separated allowed CORS origins (never wildcard `*`) |
+| `TRIAGEGUARD_AUTH_REQUIRED` | `true` | Enforce clinician PIN token on overrides & queue mutations |
+| `TRIAGEGUARD_CLINICIAN_PIN` | `2026` | Demo PIN for `/auth/login` (override in `.env`) |
+| `TRIAGEGUARD_SESSION_SECRET` | `triageguard-local-dev-secret` | HMAC signing secret for 12-hour clinician tokens (override in `.env`) |
 
 Install locked Python dependencies:
 ```bash
@@ -170,7 +178,7 @@ Open **http://127.0.0.1:8000** in your browser.
 - **Limitations & Known Issues**:
   - Trained and evaluated solely on the synthetic TalentAP H1 dataset generated under simplified ESI/NEWS2/PALS rules; no lab, ECG, or imaging inputs.
   - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4225`).
-  - Queue and override audit state in the local FastAPI demo (`_QUEUE`, `override_log.jsonl`) is single-process demo storage rather than a multi-user hospital EHR database.
+  - Queue and override audit state uses single-node SQLite (`models/triageguard.db`, schema in `FULL_CODE/app/schema.sql`) rather than a multi-hospital EHR integration.
   - Browser voice input/output in `VoiceAssistantWidget` and `/triage` dictation relies on the client browser's Web Speech API (`SpeechRecognition` / `speechSynthesis`), with full text fallback when unsupported.
 
 ---

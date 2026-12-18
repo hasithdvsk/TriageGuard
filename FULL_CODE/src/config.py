@@ -36,10 +36,14 @@ DATA_DIR = _resolve_path("TRIAGEGUARD_DATA_DIR", "data")
 MODELS_DIR = _resolve_path("TRIAGEGUARD_MODELS_DIR", "models")
 SUBMISSION_PATH = _resolve_path("TRIAGEGUARD_SUBMISSION_PATH", "submission/H1_predictions.csv")
 SUBMISSION_DIR = SUBMISSION_PATH.parent
+DB_PATH = _resolve_path("TRIAGEGUARD_DB_PATH", "models/triageguard.db")
 
 HOST = os.getenv("TRIAGEGUARD_HOST", "127.0.0.1").strip() or "127.0.0.1"
 PORT = int(os.getenv("TRIAGEGUARD_PORT", "8000"))
 DEBUG = os.getenv("TRIAGEGUARD_DEBUG", "false").strip().lower() in {"1", "true", "yes"}
+AUTH_REQUIRED = os.getenv("TRIAGEGUARD_AUTH_REQUIRED", "true").strip().lower() in {"1", "true", "yes"}
+CLINICIAN_PIN = os.getenv("TRIAGEGUARD_CLINICIAN_PIN", "2026").strip() or "2026"
+SESSION_SECRET = os.getenv("TRIAGEGUARD_SESSION_SECRET", "triageguard-local-dev-secret").strip() or "triageguard-local-dev-secret"
 
 _raw_cors = os.getenv(
     "TRIAGEGUARD_CORS_ORIGINS",

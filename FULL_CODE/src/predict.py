@@ -135,6 +135,13 @@ class TriageEngine:
         self._rf_w_t = np.vstack(rf_weights).T if rf_weights else None
         self._rf_b = np.array(rf_biases, dtype=float) if rf_biases else None
 
+        # Precompute linear feature names for fast word/vital explainability
+        word_names = [f"word: {w}" for w in self.tfidf_word.get_feature_names_out()]
+        char_names = [f"char: {c}" for c in self.tfidf_char.get_feature_names_out()]
+        tab_names = [f"vital: {t}" for t in self.tab_cols]
+        self._lin_feature_names = word_names + char_names + tab_names
+        self._emerg_coef = self.lr_emerg.coef_[0] if hasattr(self.lr_emerg, "coef_") else None
+
     @classmethod
     def load(cls, path=None) -> "TriageEngine":
         p = path or (MODELS_DIR / "triage_bundle.joblib")
@@ -187,6 +194,28 @@ class TriageEngine:
         rf_sum = rf_probs.sum(axis=1, keepdims=True)
         X_meta = np.hstack([X_tab.values, svd_feats, p_lr_lvl, p_lr_em, rf_max, rf_sum, rf_probs])
         return X_tab, meta_df, X_lin, X_meta, rf_probs
+
+    def _explain_row(self, row_csr: Any, top_k: int = 5) -> list[dict[str, Any]]:
+        """Extract top positive word/clinical feature drivers from the linear emergency expert."""
+        if self._emerg_coef is None or row_csr.nnz == 0:
+            return []
+        idx = row_csr.indices
+        vals = row_csr.data * self._emerg_coef[idx]
+        pos_mask = vals > 0.05
+        if not np.any(pos_mask):
+            return []
+        pos_idx = idx[pos_mask]
+        pos_vals = vals[pos_mask]
+        order = np.argsort(-pos_vals)
+        out: list[dict[str, Any]] = []
+        for pos in order:
+            feat = self._lin_feature_names[int(pos_idx[pos])]
+            if feat.startswith("char: "):
+                continue
+            out.append({"feature": feat, "weight": round(float(pos_vals[pos]), 3)})
+            if len(out) >= top_k:
+                break
+        return out
 
     def predict_batch(self, df: pd.DataFrame, return_details: bool = False):
         X_tab, meta_df, X_lin, X_meta, rf_probs = self._transform_meta(df)
@@ -275,6 +304,7 @@ class TriageEngine:
                         "spo2_pct": None if pd.isna(meta_df["spo2"].iloc[i]) else float(meta_df["spo2"].iloc[i]),
                         "n_usable_vitals": n_usable,
                     },
+                    "ml_explanations": self._explain_row(X_lin[i]),
                     "normalized_complaint": meta_df["norm_complaint"].iloc[i],
                     "ml_suggested_level": ml_actions[i],
                     "was_escalated_by_rule": bool(

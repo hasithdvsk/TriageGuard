@@ -129,3 +129,21 @@ textarea:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  .tg-print-slip,
+  .tg-print-slip * {
+    visibility: visible !important;
+  }
+  .tg-print-slip {
+    position: absolute !important;
+    inset: 0 !important;
+    display: block !important;
+    padding: 24px !important;
+    background: #FFFFFF !important;
+    color: #111827 !important;
+  }
+}

@@ -30,6 +30,11 @@ export interface RedFlagDetail {
   evidence: string;
 }
 
+export interface MlExplanation {
+  feature: string;
+  weight: number;
+}
+
 export interface TriageResult {
   visit_id: string;
   triage_level: number | "ABSTAIN";
@@ -51,6 +56,7 @@ export interface TriageResult {
     spo2_pct: number | null;
     n_usable_vitals: number;
   };
+  ml_explanations?: MlExplanation[];
   normalized_complaint: string;
   ml_suggested_level: number | "ABSTAIN";
   was_escalated_by_rule: boolean;
@@ -66,6 +72,10 @@ export interface QueueItem extends TriageResult {
   sex: string;
   arrival_mode: string;
   chief_complaint: string;
+  assigned_doctor?: string;
+  wait_minutes?: number;
+  sla_limit_minutes?: number;
+  sla_breached?: boolean;
   overridden: boolean;
   override_info: OverrideRecord | null;
   status: string;
@@ -108,6 +118,7 @@ export interface ChatResponse {
     red_flags: string[];
     fired_rules: FiredRule[];
     data_quality_warnings: string[];
+    ml_explanations?: MlExplanation[];
     intake_prefill: IntakePayload;
   };
 }
@@ -166,17 +177,66 @@ export interface MetricsPayload {
   disclaimer: string;
 }
 
+const TOKEN_STORAGE_KEY = "tg_clinician_token";
+
+export function getClinicianToken(): string | null {
+  try {
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setClinicianToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+    window.dispatchEvent(new Event("tg-auth-changed"));
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const token = getClinicianToken();
+  const headers = new Headers(init?.headers ?? {});
+  if (token && !headers.has("X-Clinician-Token")) {
+    headers.set("X-Clinician-Token", token);
+  }
+  const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(txt || `HTTP ${res.status}`);
+    let msg = `HTTP ${res.status}`;
+    try {
+      const txt = await res.text();
+      if (txt) {
+        const parsed = JSON.parse(txt) as { detail?: string };
+        msg = parsed.detail || txt;
+      }
+    } catch {
+      // Keep fallback message
+    }
+    throw new Error(msg);
   }
   return res.json() as Promise<T>;
 }
 
 export const api = {
-  health: () => fetchJson<{ status: string; model_loaded: boolean; queue_size: number; disclaimer: string }>("/health"),
+  health: () =>
+    fetchJson<{ status: string; model_loaded: boolean; queue_size: number; disclaimer: string; auth_required?: boolean }>("/health"),
+  authStatus: () => fetchJson<{ auth_required: boolean; authenticated: boolean; clinician_name: string | null }>("/auth/status"),
+  login: async (pin: string, clinicianName: string) => {
+    const res = await fetchJson<{ token: string; clinician_name: string; expires_in_hours: number }>("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin, clinician_name: clinicianName }),
+    });
+    setClinicianToken(res.token);
+    return res;
+  },
+  logout: () => setClinicianToken(null),
   samples: () => fetchJson<{ samples: SamplePreset[] }>("/samples"),
   reference: () => fetchJson<{ departments: string[]; red_flag_codes: string[]; disclaimer: string }>("/reference"),
   triage: (payload: IntakePayload) =>
@@ -185,10 +245,41 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  queue: (mode: "priority" | "fcfs") =>
-    fetchJson<{ mode: string; count: number; queue: QueueItem[] }>(`/queue?mode=${mode}`),
+  triageBatch: (visits: IntakePayload[], addToQueue = false) =>
+    fetchJson<{ count: number; disclaimer: string; predictions: TriageResult[] }>("/triage/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visits, add_to_queue: addToQueue }),
+    }),
+  queue: (mode: "priority" | "fcfs", department?: string) => {
+    const params = new URLSearchParams({ mode });
+    if (department) params.set("department", department);
+    return fetchJson<{ mode: string; count: number; queue_version?: number; queue: QueueItem[] }>(`/queue?${params.toString()}`);
+  },
   completeVisit: (visitId: string) =>
     fetchJson<{ status: string; visit_id: string }>(`/queue/${encodeURIComponent(visitId)}/complete`, { method: "POST" }),
+  assignDoctor: (visitId: string, assignedDoctor: string) =>
+    fetchJson<{ status: string; visit_id: string; assigned_doctor: string }>(`/queue/${encodeURIComponent(visitId)}/assign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assigned_doctor: assignedDoctor }),
+    }),
+  retriageVisit: (
+    visitId: string,
+    payload: {
+      bp_systolic?: number | null;
+      bp_diastolic?: number | null;
+      pulse_bpm?: number | null;
+      temp_c?: number | null;
+      spo2_pct?: number | null;
+      chief_complaint?: string | null;
+    }
+  ) =>
+    fetchJson<QueueItem>(`/queue/${encodeURIComponent(visitId)}/retriage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   reseedQueue: () => fetchJson<{ seeded: number }>("/queue/seed?count=12", { method: "POST" }),
   override: (payload: {
     visit_id: string;
@@ -209,5 +300,11 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+    }),
+  parseIntakeVoice: (message: string, language: ChatPayload["language"] = "auto") =>
+    fetchJson<{ hints: Partial<IntakePayload>; chief_complaint: string }>("/assistant/parse-intake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, language }),
     }),
 };

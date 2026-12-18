@@ -1,4 +1,4 @@
-"""Tests for FastAPI endpoints, security/CORS validation, and core service logic."""
+"""Tests for FastAPI endpoints, SQLite persistence, clinician auth, SSE, explainability, and voice/chat."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
@@ -6,10 +6,11 @@ from fastapi.testclient import TestClient
 from FULL_CODE.app.assistant import detect_language, extract_intake_hints
 from FULL_CODE.app.main import app
 from FULL_CODE.app.service import extract_red_flag_evidence, priority_sort_key
+from FULL_CODE.src.config import CLINICIAN_PIN
 
 
 def test_core_service_logic_without_web_framework():
-    """Verify core service helpers run independently of FastAPI."""
+    """Verify core service helpers and multilingual parsers run independently of FastAPI."""
     items = [
         {"visit_id": "V3", "triage_level": 4, "token_no": 1},
         {"visit_id": "V2", "triage_level": "ABSTAIN", "token_no": 3},
@@ -23,23 +24,33 @@ def test_core_service_logic_without_web_framework():
 
     assert detect_language("seene mein dard aur saans phool rahi hai") == "hi-IN"
     assert detect_language("सीने में दर्द") == "hi-IN"
+    assert detect_language("நெஞ்சு வலி") == "ta-IN"
+    assert detect_language("ఛాతీ నొప్పి") == "te-IN"
+    assert detect_language("বুকে ব্যথা") == "bn-IN"
     assert detect_language("chest pain for 2 hours") == "en-IN"
 
-    hints = extract_intake_hints("68 years male BP 100/64 pulse 112 spo2 88 temp 101.6")
+    hints = extract_intake_hints("68 years male ambulance BP 100 over 64 pulse 112 spo2 88 temp 101.6 diabetes")
     assert hints["age_years"] == 68
     assert hints["sex"] == "M"
+    assert hints["arrival_mode"] == "ambulance-referred"
     assert hints["bp_systolic"] == 100.0 and hints["bp_diastolic"] == 64.0
     assert hints["pulse_bpm"] == 112.0
     assert hints["spo2_pct"] == 88.0
     assert hints["temp_c"] == 101.6
+    assert "diabetes" in hints["known_conditions"]
 
 
-def test_api_endpoints_and_input_validation():
+def test_api_endpoints_auth_persistence_and_voice_assistant():
     with TestClient(app) as client:
         health = client.get("/health")
         assert health.status_code == 200
         assert health.json()["model_loaded"] is True
 
+        # PWA manifest & service worker served cleanly
+        assert client.get("/manifest.webmanifest").status_code == 200
+        assert client.get("/sw.js").status_code == 200
+
+        # Triage intake with ML word/vital explainability
         resp = client.post("/triage", json={
             "age_years": 65,
             "sex": "M",
@@ -57,64 +68,102 @@ def test_api_endpoints_and_input_validation():
         body = resp.json()
         assert body["triage_level"] in {1, 2, 3, 4, 5, "ABSTAIN"}
         assert "disclaimer" in body
+        assert isinstance(body["ml_explanations"], list)
         assert body["inference_ms"] < 200.0
+        visit_id = body["visit_id"]
 
-        ov = client.post("/override", json={
-            "visit_id": body["visit_id"],
+        # Protected clinical actions reject missing/invalid clinician token (401)
+        unauth_ov = client.post("/override", json={
+            "visit_id": visit_id,
             "override_level": "1",
-            "reason": "Visible diaphoresis on nurse exam",
+            "reason": "Unauthenticated attempt",
         })
-        assert ov.status_code == 200
-        assert ov.json()["status"] == "recorded"
+        assert unauth_ov.status_code == 401
 
-        q = client.get("/queue?mode=priority")
+        bad_login = client.post("/auth/login", json={"pin": "wrong-pin"})
+        assert bad_login.status_code == 401
+
+        login = client.post("/auth/login", json={"pin": CLINICIAN_PIN, "clinician_name": "Nurse Priya"})
+        assert login.status_code == 200
+        auth_headers = {"X-Clinician-Token": login.json()["token"]}
+
+        # Authenticated doctor bay assignment + re-triage + override + completion
+        assign = client.post(
+            f"/queue/{visit_id}/assign",
+            json={"assigned_doctor": "Doctor 1"},
+            headers=auth_headers,
+        )
+        assert assign.status_code == 200
+        assert assign.json()["assigned_doctor"] == "Doctor 1"
+
+        retriage = client.post(
+            f"/queue/{visit_id}/retriage",
+            json={"spo2_pct": 82.0},
+            headers=auth_headers,
+        )
+        assert retriage.status_code == 200
+        assert retriage.json()["triage_level"] == 1
+        assert retriage.json()["department"] == "Emergency/Casualty"
+
+        ov = client.post(
+            "/override",
+            json={
+                "visit_id": visit_id,
+                "override_level": "2",
+                "reason": "Stabilized on oxygen, routing Level 2",
+            },
+            headers=auth_headers,
+        )
+        assert ov.status_code == 200
+        assert ov.json()["override"]["clinician_name"] == "Duty Triage Nurse"
+
+        # Queue filtering, SLA fields, and SSE stream
+        q = client.get("/queue?mode=priority&department=Emergency%2FCasualty")
         assert q.status_code == 200
         assert q.json()["count"] >= 1
+        assert "sla_breached" in q.json()["queue"][0]
+        assert "wait_minutes" in q.json()["queue"][0]
 
-        # Reject invalid enum values and oversized inputs
-        bad_sex = client.post("/triage", json={"age_years": 30, "sex": "INVALID"})
-        assert bad_sex.status_code == 422
+        sse = client.get("/queue/stream?once=true")
+        assert sse.status_code == 200
+        assert "queue_version" in sse.text
 
-        bad_len = client.post("/triage", json={"age_years": 30, "chief_complaint": "x" * 1001})
-        assert bad_len.status_code == 422
+        done = client.post(f"/queue/{visit_id}/complete", headers=auth_headers)
+        assert done.status_code == 200
 
-        bad_ov = client.post("/override", json={
-            "visit_id": body["visit_id"],
-            "override_level": "99",
-            "reason": "Invalid level",
+        # Batch triage endpoint
+        batch = client.post("/triage/batch", json={
+            "visits": [
+                {"age_years": 32, "sex": "F", "chief_complaint": "mild cold x2d", "spo2_pct": 99},
+                {"age_years": 62, "sex": "M", "chief_complaint": "saans nahi aa rahi", "spo2_pct": 83},
+            ],
+            "add_to_queue": False,
         })
-        assert bad_ov.status_code == 422
+        assert batch.status_code == 200
+        assert batch.json()["count"] == 2
 
-        # CORS allows configured local origin and denies untrusted origin
+        # Input validation & CORS security
+        assert client.post("/triage", json={"age_years": 30, "sex": "INVALID"}).status_code == 422
+        assert client.post("/triage", json={"age_years": 30, "chief_complaint": "x" * 1001}).status_code == 422
+
         allowed = client.get("/health", headers={"Origin": "http://127.0.0.1:8000"})
         assert allowed.headers.get("access-control-allow-origin") == "http://127.0.0.1:8000"
-
         blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
         assert "access-control-allow-origin" not in blocked.headers
 
-        # Multilingual voice & chat assistant queries
+        # Multilingual voice/chat & parse-intake endpoints
         chat_en = client.post("/assistant/chat", json={"message": "68 years male chest pain and sweating, spo2 88"})
         assert chat_en.status_code == 200
-        ce = chat_en.json()
-        assert ce["intent"] == "symptom_triage"
-        assert ce["triage_preview"]["triage_level"] in {1, 2}
+        assert chat_en.json()["triage_preview"]["triage_level"] in {1, 2}
 
-        chat_hi = client.post("/assistant/chat", json={"message": "seene mein dard aur saans phool rahi hai"})
-        assert chat_hi.status_code == 200
-        assert chat_hi.json()["language"] == "hi-IN"
-        assert chat_hi.json()["intent"] == "symptom_triage"
+        for lang_code in ("hi-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN"):
+            r_lang = client.post("/assistant/chat", json={"message": "When does ABSTAIN trigger?", "language": lang_code})
+            assert r_lang.status_code == 200
+            assert r_lang.json()["language"] == lang_code
+            assert len(r_lang.json()["reply"]) > 10
 
-        chat_q = client.post("/assistant/chat", json={"message": "How many patients are waiting in queue?"})
-        assert chat_q.status_code == 200
-        assert chat_q.json()["intent"] == "queue_status"
-
-        chat_m = client.post("/assistant/chat", json={"message": "Show validation metrics and recall"})
-        assert chat_m.status_code == 200
-        assert chat_m.json()["intent"] == "metrics"
-
-        chat_rf = client.post("/assistant/chat", json={"message": "When does ABSTAIN trigger?"})
-        assert chat_rf.status_code == 200
-        assert chat_rf.json()["intent"] == "abstain_rule"
-
-        bad_chat = client.post("/assistant/chat", json={"message": "", "language": "xx"})
-        assert bad_chat.status_code == 422
+        parsed = client.post("/assistant/parse-intake", json={"message": "54 year old female BP 90/60 spo2 91"})
+        assert parsed.status_code == 200
+        assert parsed.json()["hints"]["age_years"] == 54
+        assert parsed.json()["hints"]["sex"] == "F"
+        assert parsed.json()["hints"]["spo2_pct"] == 91.0

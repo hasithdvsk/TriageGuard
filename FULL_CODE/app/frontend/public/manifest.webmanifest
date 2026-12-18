@@ -1,0 +1,9 @@
+{
+  "name": "TriageGuard — OPD Triage Assistant",
+  "short_name": "TriageGuard",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F5",
+  "theme_color": "#2563EB",
+  "description": "Clinician-assisting OPD triage, multilingual voice assistant, and live priority queue."
+}

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { ShieldCheck, Menu, X } from "lucide-react";
+import { Lock, Menu, ShieldCheck, Unlock, X } from "lucide-react";
+import { api } from "../api/client";
 
 const LINKS = [
   { to: "/triage", label: "Triage" },
@@ -10,6 +11,41 @@ const LINKS = [
 
 export function TopNav() {
   const [open, setOpen] = useState(false);
+  const [authModal, setAuthModal] = useState(false);
+  const [authRequired, setAuthRequired] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [clinicianName, setClinicianName] = useState("Duty Triage Nurse");
+  const [pin, setPin] = useState("");
+  const [authErr, setAuthErr] = useState<string | null>(null);
+
+  function refreshAuth() {
+    api
+      .authStatus()
+      .then((s) => {
+        setAuthRequired(s.auth_required);
+        setAuthenticated(s.authenticated);
+        if (s.clinician_name) setClinicianName(s.clinician_name);
+      })
+      .catch(() => {});
+  }
+
+  useEffect(() => {
+    refreshAuth();
+    window.addEventListener("tg-auth-changed", refreshAuth);
+    return () => window.removeEventListener("tg-auth-changed", refreshAuth);
+  }, []);
+
+  async function handleUnlock(e: FormEvent) {
+    e.preventDefault();
+    setAuthErr(null);
+    try {
+      await api.login(pin, clinicianName);
+      setPin("");
+      setAuthModal(false);
+    } catch (err) {
+      setAuthErr(err instanceof Error ? err.message : "Invalid PIN");
+    }
+  }
 
   return (
     <header
@@ -49,7 +85,24 @@ export function TopNav() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          {authRequired && (
+            <button
+              type="button"
+              onClick={() => (authenticated ? api.logout() : setAuthModal((v) => !v))}
+              className="tg-badge cursor-pointer"
+              style={{
+                backgroundColor: authenticated ? "var(--surface)" : "var(--dark-bg)",
+                color: authenticated ? "var(--l4)" : "var(--dark-ink)",
+                border: `1px solid ${authenticated ? "var(--l4)" : "var(--dark-bg)"}`,
+              }}
+              title={authenticated ? `Signed in as ${clinicianName} (click to lock)` : "Unlock nurse/doctor override & queue actions"}
+            >
+              {authenticated ? <Unlock size={12} aria-hidden="true" /> : <Lock size={12} aria-hidden="true" />}
+              <span>{authenticated ? "Clinician Unlocked" : "Clinician Lock"}</span>
+            </button>
+          )}
+
           <span
             className="tg-badge hidden sm:inline-flex"
             style={{
@@ -77,6 +130,41 @@ export function TopNav() {
           </button>
         </div>
       </div>
+
+      {authModal && (
+        <div className="border-t py-3" style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)" }}>
+          <form onSubmit={handleUnlock} className="tg-container flex flex-wrap items-center justify-end gap-2.5">
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              Unlock overrides &amp; queue actions (demo PIN in .env.example: 2026):
+            </span>
+            <input
+              type="text"
+              value={clinicianName}
+              onChange={(e) => setClinicianName(e.target.value)}
+              placeholder="Clinician name"
+              className="rounded-lg border px-2.5 py-1.5 text-xs"
+              style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
+            />
+            <input
+              type="password"
+              required
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="PIN"
+              className="rounded-lg border px-2.5 py-1.5 text-xs w-28"
+              style={{ borderColor: "var(--line)", backgroundColor: "var(--bg)", color: "var(--ink)" }}
+            />
+            <button
+              type="submit"
+              className="rounded-full px-4 py-1.5 text-xs font-semibold border-0 cursor-pointer"
+              style={{ backgroundColor: "var(--accent)", color: "#FFFFFF" }}
+            >
+              Unlock
+            </button>
+            {authErr && <span className="text-xs" style={{ color: "var(--l1)" }}>{authErr}</span>}
+          </form>
+        </div>
+      )}
 
       {open && (
         <nav

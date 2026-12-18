@@ -1,8 +1,9 @@
-"""Core triage orchestration, red-flag evidence extraction, queue state, and override audit log."""
+"""Core triage orchestration, red-flag evidence, SQLite queue state, SLA alerts, and SSE events."""
 from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -10,12 +11,13 @@ from typing import Any
 
 import pandas as pd
 
-from FULL_CODE.src.config import DATA_DIR, DEPARTMENTS, DISCLAIMER, MODELS_DIR
+from FULL_CODE.src.config import DATA_DIR, DB_PATH, DEPARTMENTS, DISCLAIMER, MODELS_DIR
 from FULL_CODE.src.predict import TriageEngine
 from FULL_CODE.src.queue_sim import run_and_save_simulation
 from FULL_CODE.src.text_norm import LEXICON_PATTERNS, normalize_text
 
-from .schemas import IntakeVisit, OverrideRequest
+from .db import TriageRepository
+from .schemas import IntakeVisit, OverrideRequest, RetriageRequest
 
 _RF_TO_LEX: dict[str, list[str]] = {
     "RF_CHEST_PAIN_CARDIAC": ["lex_chest_cardiac"],
@@ -122,6 +124,15 @@ SAMPLE_PRESETS: list[dict[str, Any]] = [
     },
 ]
 
+_SLA_MINUTES_BY_LEVEL: dict[str, int] = {
+    "1": 2,
+    "2": 10,
+    "ABSTAIN": 10,
+    "3": 30,
+    "4": 60,
+    "5": 90,
+}
+
 
 def _load_red_flag_definitions() -> dict[str, str]:
     rf_csv = DATA_DIR / "red_flag_codes.csv"
@@ -196,17 +207,51 @@ def priority_sort_key(item: dict[str, Any]) -> tuple[int, int]:
     return (rank, item.get("token_no", 999999))
 
 
-class TriageService:
-    """Encapsulates model loading, OPD waiting queue state, and override audit logging."""
+def attach_sla_status(item: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """Compute elapsed wait time and whether the level's OPD SLA has been exceeded."""
+    ref_now = now or datetime.now()
+    wait_min = 0.0
+    created_raw = str(item.get("created_at") or "")
+    if created_raw:
+        try:
+            wait_min = max(0.0, (ref_now - datetime.fromisoformat(created_raw)).total_seconds() / 60.0)
+        except ValueError:
+            wait_min = 0.0
+    lvl_key = str(item.get("triage_level", "4")).upper()
+    sla_limit = _SLA_MINUTES_BY_LEVEL.get(lvl_key, 60)
+    item["wait_minutes"] = round(wait_min, 1)
+    item["sla_limit_minutes"] = sla_limit
+    item["sla_breached"] = wait_min >= sla_limit
+    return item
 
-    def __init__(self, models_dir: Path = MODELS_DIR, data_dir: Path = DATA_DIR) -> None:
+
+class TriageService:
+    """Encapsulates model loading, SQLite-backed OPD queue state, audit log, and SSE events."""
+
+    def __init__(
+        self,
+        models_dir: Path = MODELS_DIR,
+        data_dir: Path = DATA_DIR,
+        db_path: Path = DB_PATH,
+    ) -> None:
         self.models_dir = models_dir
         self.data_dir = data_dir
+        self.repo = TriageRepository(db_path)
         self.override_log_path = models_dir / "override_log.jsonl"
         self.engine: TriageEngine | None = None
-        self.queue: list[dict[str, Any]] = []
-        self.overrides: list[dict[str, Any]] = []
-        self.token_counter = 100
+        self._event_cond = threading.Condition()
+        self.queue_version = 1
+
+    def _notify_queue_changed(self) -> None:
+        with self._event_cond:
+            self.queue_version += 1
+            self._event_cond.notify_all()
+
+    def wait_for_queue_change(self, last_version: int, timeout: float = 15.0) -> int:
+        with self._event_cond:
+            if self.queue_version == last_version:
+                self._event_cond.wait(timeout=timeout)
+            return self.queue_version
 
     def get_engine(self) -> TriageEngine:
         if self.engine is None:
@@ -216,8 +261,12 @@ class TriageService:
             self.engine = TriageEngine.load(bundle_path)
         return self.engine
 
-    def seed_initial_queue(self, count: int = 12) -> None:
-        if self.queue:
+    @property
+    def queue_size(self) -> int:
+        return len(self.repo.list_waiting())
+
+    def seed_initial_queue(self, count: int = 12, force: bool = False) -> None:
+        if not force and self.repo.count_all_visits() > 0:
             return
         test_csv = self.data_dir / "intake_test.csv"
         if not test_csv.exists():
@@ -250,22 +299,49 @@ class TriageService:
                 picked_ids.add(det["visit_id"])
                 chosen.append((sample.iloc[idx].to_dict(), det))
 
+        def _opt_float(val: Any) -> float | None:
+            return None if val is None or pd.isna(val) else float(val)
+
         for row, det in chosen:
-            self.token_counter += 1
+            token_no = self.repo.next_token()
             raw_cc = "" if pd.isna(row.get("chief_complaint")) else str(row.get("chief_complaint"))
             enrich_triage_detail(det, raw_cc)
-            self.queue.append({
+            self.repo.upsert_visit({
                 **det,
-                "token_no": self.token_counter,
+                "token_no": token_no,
                 "arrival_ts": str(row.get("arrival_ts", "")),
                 "age_years": int(row.get("age_years", 0)),
-                "sex": str(row.get("sex", "")),
+                "age_months": _opt_float(row.get("age_months")),
+                "sex": str(row.get("sex", "M")),
+                "pregnant": "" if pd.isna(row.get("pregnant")) else str(row.get("pregnant")),
                 "arrival_mode": str(row.get("arrival_mode", "walk-in")),
+                "bp_systolic": _opt_float(row.get("bp_systolic")),
+                "bp_diastolic": _opt_float(row.get("bp_diastolic")),
+                "pulse_bpm": _opt_float(row.get("pulse_bpm")),
+                "temp_c": _opt_float(row.get("temp_c")),
+                "spo2_pct": _opt_float(row.get("spo2_pct")),
                 "chief_complaint": raw_cc,
+                "known_conditions": "" if pd.isna(row.get("known_conditions")) else str(row.get("known_conditions")),
+                "current_medications": "" if pd.isna(row.get("current_medications")) else str(row.get("current_medications")),
+                "assigned_doctor": "",
                 "overridden": False,
                 "override_info": None,
                 "status": "waiting",
             })
+        self._notify_queue_changed()
+
+    def _enqueue_record(self, rec: dict[str, Any], res: dict[str, Any]) -> int:
+        token_no = self.repo.next_token()
+        self.repo.upsert_visit({
+            **res,
+            **rec,
+            "token_no": token_no,
+            "assigned_doctor": "",
+            "overridden": False,
+            "override_info": None,
+            "status": "waiting",
+        })
+        return token_no
 
     def assess_visit(self, visit: IntakeVisit) -> dict[str, Any]:
         engine = self.get_engine()
@@ -275,53 +351,94 @@ class TriageService:
         res["disclaimer"] = DISCLAIMER
 
         if visit.add_to_queue:
-            self.token_counter += 1
-            self.queue.append({
-                **res,
-                "token_no": self.token_counter,
-                "arrival_ts": rec["arrival_ts"],
-                "age_years": rec["age_years"],
-                "sex": rec["sex"],
-                "arrival_mode": rec["arrival_mode"],
-                "chief_complaint": rec["chief_complaint"],
-                "overridden": False,
-                "override_info": None,
-                "status": "waiting",
-            })
-            res["token_no"] = self.token_counter
+            token_no = self._enqueue_record(rec, res)
+            res["token_no"] = token_no
+            self._notify_queue_changed()
         return res
 
-    def assess_batch(self, visits: list[IntakeVisit]) -> list[dict[str, Any]]:
+    def assess_batch(self, visits: list[IntakeVisit], add_to_queue: bool = False) -> list[dict[str, Any]]:
         engine = self.get_engine()
         recs = [to_engine_record(v) for v in visits]
         df = pd.DataFrame(recs)
         _, details = engine.predict_batch(df, return_details=True)
         for det, rec in zip(details, recs):
             enrich_triage_detail(det, rec["chief_complaint"])
+            det["disclaimer"] = DISCLAIMER
+            if add_to_queue:
+                det["token_no"] = self._enqueue_record(rec, det)
+        if add_to_queue:
+            self._notify_queue_changed()
         return details
 
-    def get_waiting_queue(self, mode: str) -> list[dict[str, Any]]:
+    def get_waiting_queue(self, mode: str, department: str | None = None) -> list[dict[str, Any]]:
         self.seed_initial_queue(12)
-        items = [q for q in self.queue if q.get("status", "waiting") == "waiting"]
+        items = [attach_sla_status(item) for item in self.repo.list_waiting(department=department)]
         if mode == "priority":
             return sorted(items, key=priority_sort_key)
         return sorted(items, key=lambda x: x.get("token_no", 0))
 
     def reseed_queue(self, count: int) -> int:
-        self.queue = []
-        self.seed_initial_queue(count)
-        return len(self.queue)
+        self.repo.clear_queue()
+        self.seed_initial_queue(count, force=True)
+        return len(self.repo.list_waiting())
 
     def complete_visit(self, visit_id: str) -> bool:
-        for item in self.queue:
-            if item["visit_id"] == visit_id:
-                item["status"] = "completed"
-                return True
-        return False
+        ok = self.repo.mark_completed(visit_id)
+        if ok:
+            self._notify_queue_changed()
+        return ok
 
-    def record_override(self, req: OverrideRequest) -> dict[str, Any]:
+    def assign_doctor(self, visit_id: str, doctor: str) -> bool:
+        ok = self.repo.assign_doctor(visit_id, doctor)
+        if ok:
+            self._notify_queue_changed()
+        return ok
+
+    def retriage_visit(self, visit_id: str, req: RetriageRequest) -> dict[str, Any] | None:
+        existing = self.repo.get_visit(visit_id)
+        if existing is None:
+            return None
+
+        merged_rec = {
+            "visit_id": existing["visit_id"],
+            "arrival_ts": existing["arrival_ts"],
+            "age_years": existing["age_years"],
+            "age_months": existing["age_months"],
+            "sex": existing["sex"],
+            "pregnant": existing["pregnant"],
+            "arrival_mode": existing["arrival_mode"],
+            "bp_systolic": req.bp_systolic if req.bp_systolic is not None else existing["bp_systolic"],
+            "bp_diastolic": req.bp_diastolic if req.bp_diastolic is not None else existing["bp_diastolic"],
+            "pulse_bpm": req.pulse_bpm if req.pulse_bpm is not None else existing["pulse_bpm"],
+            "temp_c": req.temp_c if req.temp_c is not None else existing["temp_c"],
+            "spo2_pct": req.spo2_pct if req.spo2_pct is not None else existing["spo2_pct"],
+            "chief_complaint": req.chief_complaint if req.chief_complaint is not None else existing["chief_complaint"],
+            "known_conditions": existing["known_conditions"],
+            "current_medications": existing["current_medications"],
+        }
+        engine = self.get_engine()
+        res = engine.predict_one(merged_rec)
+        enrich_triage_detail(res, merged_rec["chief_complaint"])
+        res["disclaimer"] = DISCLAIMER
+
+        updated = {
+            **existing,
+            **merged_rec,
+            **res,
+            "token_no": existing["token_no"],
+            "assigned_doctor": existing.get("assigned_doctor", ""),
+            "overridden": False,
+            "override_info": None,
+            "status": existing.get("status", "waiting"),
+            "created_at": existing.get("created_at"),
+        }
+        self.repo.upsert_visit(updated)
+        self._notify_queue_changed()
+        return attach_sla_status(updated)
+
+    def record_override(self, req: OverrideRequest, authenticated_clinician: str | None = None) -> dict[str, Any]:
         lvl_up = req.override_level.strip().upper()
-        target_item = next((q for q in self.queue if q["visit_id"] == req.visit_id), None)
+        target_item = self.repo.get_visit(req.visit_id)
         orig_lvl = target_item["triage_level"] if target_item else "unknown"
         orig_dept = target_item["department"] if target_item else ""
 
@@ -333,6 +450,7 @@ class TriageService:
         elif new_dept not in DEPARTMENTS:
             new_dept = orig_dept or "General Medicine"
 
+        clinician = req.clinician_name.strip() or authenticated_clinician or "Duty Triage Nurse"
         entry: dict[str, Any] = {
             "timestamp": datetime.now().isoformat(timespec="seconds"),
             "visit_id": req.visit_id,
@@ -341,20 +459,18 @@ class TriageService:
             "original_department": orig_dept,
             "override_department": new_dept,
             "reason": req.reason.strip(),
-            "clinician_name": req.clinician_name.strip(),
+            "clinician_name": clinician,
         }
-        self.overrides.insert(0, entry)
+        self.repo.apply_override(req.visit_id, entry)
         self.models_dir.mkdir(parents=True, exist_ok=True)
         with open(self.override_log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
 
-        if target_item is not None:
-            target_item["triage_level"] = entry["override_level"]
-            target_item["department"] = new_dept
-            target_item["overridden"] = True
-            target_item["override_info"] = entry
-
+        self._notify_queue_changed()
         return entry
+
+    def get_overrides(self) -> list[dict[str, Any]]:
+        return self.repo.list_overrides(limit=50)
 
     def load_metrics_payload(self) -> dict[str, Any]:
         metrics_path = self.models_dir / "val_metrics.json"
