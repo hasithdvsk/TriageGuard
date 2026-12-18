@@ -4,7 +4,9 @@ import { Lock, Menu, ShieldCheck, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 
 const LINKS = [
-  { to: "/triage", label: "Triage" },
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/triage", label: "Intake" },
+  { to: "/simultaneous", label: "Simultaneous" },
   { to: "/queue", label: "Queue" },
   { to: "/metrics", label: "Metrics" },
 ];

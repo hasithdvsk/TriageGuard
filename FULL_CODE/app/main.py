@@ -106,7 +106,11 @@ def _wants_html(request: Request) -> bool:
 
 
 @app.get("/")
+@app.get("/dashboard")
 @app.get("/triage")
+@app.get("/simultaneous")
+@app.get("/batch")
+@app.get("/rules")
 def serve_frontend() -> FileResponse:
     return FileResponse(str(_frontend_index()))
 
