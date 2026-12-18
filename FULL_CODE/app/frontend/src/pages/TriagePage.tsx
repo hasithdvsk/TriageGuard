@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api, getClinicianToken, type IntakePayload, type SamplePreset, type TriageResult } from "../api/client";
 import { LevelBadge } from "../components/LevelBadge";
-import { SPEECH_LANGUAGES, type SpeechLangCode, startSpeechCapture } from "../utils/speech";
+import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
 
 const OVERRIDE_REASONS = [
   "Visible respiratory distress / cyanosis",
@@ -122,6 +122,7 @@ export function TriagePage() {
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const [dictating, setDictating] = useState(false);
   const [dictateLang, setDictateLang] = useState<SpeechLangCode>("en-IN");
+  const [sttAvailable, setSttAvailable] = useState(false);
   const recRef = useRef<{ stop: () => void } | null>(null);
 
   // Batch CSV state
@@ -145,6 +146,7 @@ export function TriagePage() {
   useEffect(() => {
     api.samples().then((d) => setPresets(d.samples)).catch(() => {});
     api.reference().then((d) => setDepartments(d.departments)).catch(() => {});
+    api.assistantProviders().then((p) => setSttAvailable(p.stt_available)).catch(() => {});
     const onAuth = () => setHasToken(Boolean(getClinicianToken()));
     window.addEventListener("tg-auth-changed", onAuth);
     return () => window.removeEventListener("tg-auth-changed", onAuth);
@@ -163,6 +165,38 @@ export function TriagePage() {
     };
   }, [location.state]);
 
+  async function applySpokenTranscript(spoken: string, langLabel: string, chosenLang: SpeechLangCode) {
+    try {
+      const parsed = await api.parseIntakeVoice(spoken, chosenLang);
+      const h = parsed.hints;
+      setForm((prev) => ({
+        ...prev,
+        age_years: h.age_years ?? prev.age_years,
+        sex: h.sex ?? prev.sex,
+        pregnant: h.pregnant ?? prev.pregnant,
+        arrival_mode: h.arrival_mode ?? prev.arrival_mode,
+        bp_systolic: h.bp_systolic ?? prev.bp_systolic,
+        bp_diastolic: h.bp_diastolic ?? prev.bp_diastolic,
+        pulse_bpm: h.pulse_bpm ?? prev.pulse_bpm,
+        temp_c: h.temp_c ?? prev.temp_c,
+        spo2_pct: h.spo2_pct ?? prev.spo2_pct,
+        known_conditions: h.known_conditions ?? prev.known_conditions,
+        chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
+      }));
+      const filledFields = Object.keys(h);
+      setVoiceStatus(
+        filledFields.length > 0
+          ? `Auto-filled from ${langLabel} speech: ${filledFields.join(", ")}`
+          : `Captured ${langLabel} complaint via voice dictation.`
+      );
+    } catch {
+      setForm((prev) => ({
+        ...prev,
+        chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
+      }));
+    }
+  }
+
   async function toggleComplaintDictation() {
     if (dictating) {
       recRef.current?.stop();
@@ -173,6 +207,36 @@ export function TriagePage() {
     const chosenLang = dictateLang;
     const langLabel = SPEECH_LANGUAGES.find((l) => l.code === chosenLang)?.label ?? chosenLang;
     setError(null);
+
+    if (sttAvailable) {
+      setVoiceStatus(`Recording ${langLabel} for Whisper… Click Stop when done.`);
+      setDictating(true);
+      const rec = await startAudioRecording({
+        onRecorded: async (blob) => {
+          setVoiceStatus(`Transcribing ${langLabel} via Groq Whisper…`);
+          try {
+            const res = await api.transcribeAudio(blob, chosenLang);
+            if (res.transcript.trim()) {
+              await applySpokenTranscript(res.transcript.trim(), langLabel, chosenLang);
+            } else {
+              setVoiceStatus("No words detected in recording.");
+            }
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Whisper transcription failed");
+          }
+        },
+        onError: (msg) => {
+          setDictating(false);
+          setVoiceStatus(null);
+          setError(msg);
+        },
+        onEnd: () => setDictating(false),
+      });
+      if (!rec) setDictating(false);
+      else recRef.current = rec;
+      return;
+    }
+
     setVoiceStatus(`Listening in ${langLabel}… Speak now.`);
     setDictating(true);
 
@@ -183,35 +247,7 @@ export function TriagePage() {
       },
       onFinal: async (spoken) => {
         setDictating(false);
-        try {
-          const parsed = await api.parseIntakeVoice(spoken, chosenLang);
-          const h = parsed.hints;
-          setForm((prev) => ({
-            ...prev,
-            age_years: h.age_years ?? prev.age_years,
-            sex: h.sex ?? prev.sex,
-            pregnant: h.pregnant ?? prev.pregnant,
-            arrival_mode: h.arrival_mode ?? prev.arrival_mode,
-            bp_systolic: h.bp_systolic ?? prev.bp_systolic,
-            bp_diastolic: h.bp_diastolic ?? prev.bp_diastolic,
-            pulse_bpm: h.pulse_bpm ?? prev.pulse_bpm,
-            temp_c: h.temp_c ?? prev.temp_c,
-            spo2_pct: h.spo2_pct ?? prev.spo2_pct,
-            known_conditions: h.known_conditions ?? prev.known_conditions,
-            chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
-          }));
-          const filledFields = Object.keys(h);
-          setVoiceStatus(
-            filledFields.length > 0
-              ? `Auto-filled from ${langLabel} speech: ${filledFields.join(", ")}`
-              : `Captured ${langLabel} complaint via voice dictation.`
-          );
-        } catch {
-          setForm((prev) => ({
-            ...prev,
-            chief_complaint: prev.chief_complaint ? `${prev.chief_complaint} ${spoken}` : spoken,
-          }));
-        }
+        await applySpokenTranscript(spoken, langLabel, chosenLang);
       },
       onError: (msg) => {
         setDictating(false);

@@ -7,6 +7,7 @@ from typing import Any
 from FULL_CODE.src.config import DEPARTMENTS, DISCLAIMER, RED_FLAG_CODES
 from FULL_CODE.src.text_norm import normalize_text
 
+from .providers import generate_grounded_reply
 from .schemas import ChatRequest, IntakeVisit
 from .service import TriageService, _RF_DEFS
 
@@ -325,24 +326,21 @@ def answer_query(req: ChatRequest, service: TriageService) -> dict[str, Any]:
     norm = normalize_text(text)
 
     if _GREETING_RE.match(text) or ("how does" in low and "work" in low) or "kaise kaam" in low:
-        return {"intent": "help", "language": lang, "reply": _msg(lang, "help"), "disclaimer": DISCLAIMER}
+        result: dict[str, Any] = {"intent": "help", "language": lang, "reply": _msg(lang, "help"), "disclaimer": DISCLAIMER}
+    elif any(k in low for k in ("queue", "waiting", "fcfs", "next patient", "token", "katar", "kitne mareez")):
+        result = _handle_queue_query(service, lang)
+    elif any(k in low for k in ("metric", "recall", "accuracy", "primary score", "latency", "benchmark", "simulation", "wait cut")):
+        result = _handle_metrics_query(service, lang)
+    elif any(k in low for k in ("abstain", "department", "vibhag", "red flag", "red-flag", "rf_", "pals", "rules", "safety rail")):
+        result = _handle_reference_query(text, lang)
+    elif bool(norm["lex_hits"]) or bool(extract_intake_hints(text)) or len(text.split()) >= 2:
+        result = _handle_triage_query(req, service, lang)
+    else:
+        result = {"intent": "clarify", "language": lang, "reply": _msg(lang, "help"), "disclaimer": DISCLAIMER}
 
-    if any(k in low for k in ("queue", "waiting", "fcfs", "next patient", "token", "katar", "kitne mareez")):
-        return _handle_queue_query(service, lang)
-
-    if any(k in low for k in ("metric", "recall", "accuracy", "primary score", "latency", "benchmark", "simulation", "wait cut")):
-        return _handle_metrics_query(service, lang)
-
-    if any(k in low for k in ("abstain", "department", "vibhag", "red flag", "red-flag", "rf_", "pals", "rules", "safety rail")):
-        return _handle_reference_query(text, lang)
-
-    has_clinical_signal = bool(norm["lex_hits"]) or bool(extract_intake_hints(text)) or len(text.split()) >= 2
-    if has_clinical_signal:
-        return _handle_triage_query(req, service, lang)
-
-    return {
-        "intent": "clarify",
-        "language": lang,
-        "reply": _msg(lang, "help"),
-        "disclaimer": DISCLAIMER,
-    }
+    # Optionally refine the conversational phrasing via configured free-tier LLM (grounded strictly on verified facts)
+    llm_reply, provider = generate_grounded_reply(text, result["reply"], lang)
+    if llm_reply:
+        result["reply"] = llm_reply
+    result["provider"] = provider
+    return result

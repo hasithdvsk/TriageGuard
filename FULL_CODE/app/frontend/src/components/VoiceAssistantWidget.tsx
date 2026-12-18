@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, MessageSquare, Mic, MicOff, Send, Volume2, VolumeX, X } from "lucide-react";
-import { api, type ChatResponse } from "../api/client";
-import { SPEECH_LANGUAGES, type SpeechLangCode, startSpeechCapture } from "../utils/speech";
+import { api, type ChatResponse, type ProviderStatus } from "../api/client";
+import { SPEECH_LANGUAGES, type SpeechLangCode, startAudioRecording, startSpeechCapture } from "../utils/speech";
 import { LevelBadge } from "./LevelBadge";
 
 interface ChatTurn {
@@ -29,6 +29,7 @@ export function VoiceAssistantWidget() {
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([
     {
       id: "welcome",
@@ -46,6 +47,12 @@ export function VoiceAssistantWidget() {
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, open]);
+
+  useEffect(() => {
+    if (open) {
+      api.assistantProviders().then(setProviders).catch(() => {});
+    }
+  }, [open]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -103,7 +110,7 @@ export function VoiceAssistantWidget() {
     submitQuery(input);
   }
 
-  function toggleVoiceInput() {
+  async function toggleVoiceInput() {
     if (listening) {
       sessionRef.current?.stop();
       setListening(false);
@@ -112,6 +119,36 @@ export function VoiceAssistantWidget() {
 
     const chosenLang = speechLangRef.current;
     const langLabel = SPEECH_LANGUAGES.find((l) => l.code === chosenLang)?.label ?? chosenLang;
+
+    if (providers?.stt_available) {
+      setVoiceNote(`Recording in ${langLabel} for Groq Whisper… Click mic again to send.`);
+      setListening(true);
+      const rec = await startAudioRecording({
+        onRecorded: async (blob) => {
+          setVoiceNote(`Transcribing ${langLabel} audio via Whisper…`);
+          try {
+            const res = await api.transcribeAudio(blob, chosenLang);
+            setVoiceNote(null);
+            if (res.transcript.trim()) {
+              submitQuery(res.transcript, chosenLang);
+            } else {
+              setVoiceNote("Could not detect words in recording. Please try again.");
+            }
+          } catch (err) {
+            setVoiceNote(err instanceof Error ? err.message : "Whisper transcription failed");
+          }
+        },
+        onError: (msg) => {
+          setListening(false);
+          setVoiceNote(msg);
+        },
+        onEnd: () => setListening(false),
+      });
+      if (!rec) setListening(false);
+      else sessionRef.current = rec;
+      return;
+    }
+
     setVoiceNote(`Listening in ${langLabel}… Speak now.`);
     setListening(true);
 
@@ -158,7 +195,14 @@ export function VoiceAssistantWidget() {
           >
             <div className="flex items-center gap-2 min-w-0">
               <MessageSquare size={16} style={{ color: "var(--accent)" }} aria-hidden="true" />
-              <span className="font-heading text-sm font-semibold truncate">Voice &amp; Query Assistant</span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-heading text-sm font-semibold truncate">Voice &amp; Query Assistant</span>
+                {providers && (
+                  <span className="text-[10px] opacity-75 truncate">
+                    LLM: {providers.active_llm} · STT: {providers.stt_provider}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <select

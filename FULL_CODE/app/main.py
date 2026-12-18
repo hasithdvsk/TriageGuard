@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +28,7 @@ from FULL_CODE.src.config import (  # noqa: E402
 
 from .assistant import answer_query, extract_intake_hints  # noqa: E402
 from .auth import issue_clinician_token, require_clinician, verify_clinician_token, verify_pin  # noqa: E402
+from .providers import get_provider_status, transcribe_audio_with_groq  # noqa: E402
 from .schemas import (  # noqa: E402
     AssignDoctorRequest,
     BatchRequest,
@@ -287,6 +288,36 @@ def record_override(
 def get_overrides() -> dict[str, Any]:
     items = service.get_overrides()
     return {"count": len(items), "overrides": items}
+
+
+@app.get("/assistant/providers")
+def assistant_providers() -> dict[str, Any]:
+    return get_provider_status()
+
+
+@app.post("/assistant/transcribe")
+async def assistant_transcribe(
+    file: UploadFile = File(...),
+    language: str = Form(default="auto"),
+) -> dict[str, str]:
+    max_bytes = 10 * 1024 * 1024
+    audio_bytes = await file.read(max_bytes + 1)
+    if len(audio_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail="Audio file exceeds 10 MB limit")
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio recording")
+    try:
+        transcript = transcribe_audio_with_groq(
+            audio_bytes,
+            filename=file.filename or "voice.webm",
+            content_type=file.content_type or "audio/webm",
+            language=language,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Speech transcription failed: {exc}") from exc
+    return {"transcript": transcript, "provider": "groq-whisper"}
 
 
 @app.post("/assistant/chat")

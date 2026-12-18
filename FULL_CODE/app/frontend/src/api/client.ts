@@ -123,6 +123,7 @@ export interface ChatResponse {
   intent: string;
   language: string;
   reply: string;
+  provider?: string;
   suggested_route?: string;
   disclaimer: string;
   triage_preview?: {
@@ -134,6 +135,18 @@ export interface ChatResponse {
     data_quality_warnings: string[];
     ml_explanations?: MlExplanation[];
     intake_prefill: IntakePayload;
+  };
+}
+
+export interface ProviderStatus {
+  preferred_provider: string;
+  active_llm: string;
+  stt_available: boolean;
+  stt_provider: string;
+  configured: {
+    groq: boolean;
+    nvidia: boolean;
+    gemini: boolean;
   };
 }
 
@@ -321,4 +334,14 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message, language }),
     }),
+  assistantProviders: () => fetchJson<ProviderStatus>("/assistant/providers"),
+  transcribeAudio: (audioBlob: Blob, language: SupportedLanguage = "auto") => {
+    const fd = new FormData();
+    fd.append("file", audioBlob, "voice.webm");
+    fd.append("language", language);
+    return fetchJson<{ transcript: string; provider: string }>("/assistant/transcribe", {
+      method: "POST",
+      body: fd,
+    });
+  },
 };

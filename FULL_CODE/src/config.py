@@ -51,6 +51,16 @@ _raw_cors = os.getenv(
 )
 CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
 
+# Optional free-tier external AI provider keys (loaded from .env; never committed)
+LLM_PROVIDER = os.getenv("TRIAGEGUARD_LLM_PROVIDER", "auto").strip().lower() or "auto"
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_CHAT_MODEL = os.getenv("GROQ_CHAT_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
+GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo"
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
+NVIDIA_CHAT_MODEL = os.getenv("NVIDIA_CHAT_MODEL", "meta/llama-3.1-70b-instruct").strip() or "meta/llama-3.1-70b-instruct"
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+
 DEPARTMENTS = [
     "General Medicine",
     "Paediatrics",

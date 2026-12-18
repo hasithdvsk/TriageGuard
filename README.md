@@ -39,7 +39,8 @@ TriageGuard/
     │   ├── schema.sql            # Tracked SQLite database schema (DB files stay in gitignored models/)
     │   ├── schemas.py            # Pydantic request validation (types, bounds, lengths, enums)
     │   ├── service.py            # Pure triage/queue/retriage/SLA/override service logic
-    │   ├── assistant.py          # Multilingual voice & chat router (EN/HI/TA/TE/MR/BN) + intake parser
+    │   ├── assistant.py          # Multilingual voice & chat router (11 Indian languages) + intake parser
+    │   ├── providers.py          # Optional free-tier Groq (Whisper STT + Llama), NVIDIA NIM & Gemini clients
     │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + PWA (+ package-lock.json)
     │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
     └── tests/                    # Unit, security/validation & FastAPI integration tests
@@ -84,6 +85,10 @@ Copy `.env.example` to `.env` if you need to override defaults (`.env` is exclud
 | `TRIAGEGUARD_AUTH_REQUIRED` | `true` | Enforce clinician PIN token on overrides & queue mutations |
 | `TRIAGEGUARD_CLINICIAN_PIN` | `2026` | Demo PIN for `/auth/login` (override in `.env`) |
 | `TRIAGEGUARD_SESSION_SECRET` | `triageguard-local-dev-secret` | HMAC signing secret for 12-hour clinician tokens (override in `.env`) |
+| `TRIAGEGUARD_LLM_PROVIDER` | `auto` | Free-tier LLM preference (`auto`, `groq`, `nvidia`, `gemini`, or `offline`) |
+| `GROQ_API_KEY` | *(blank)* | Optional free Groq key (`console.groq.com`) for Whisper multilingual STT & Llama |
+| `NVIDIA_API_KEY` | *(blank)* | Optional free NVIDIA NIM key (`build.nvidia.com`) for Llama 3.1 70B |
+| `GEMINI_API_KEY` | *(blank)* | Optional free Google Gemini key (`aistudio.google.com`) for Gemini 2.5 Flash |
 
 Install locked Python dependencies:
 ```bash
@@ -186,7 +191,7 @@ Open **http://127.0.0.1:8000** in your browser.
 ## AI Usage, Pre-Built Code & Originality Declaration
 
 ### AI Usage
-- **In-Application ML Models**: TriageGuard uses local, offline classical ML models trained from scratch on the H1 dataset (`TfidfVectorizer`, `TruncatedSVD`, `LogisticRegression`, `HistGradientBoostingClassifier`, and `IsotonicRegression` via `scikit-learn`) combined with deterministic clinical rules. No external LLM APIs are called at runtime.
+- **In-Application ML Models**: TriageGuard uses local, offline classical ML models trained from scratch on the H1 dataset (`TfidfVectorizer`, `TruncatedSVD`, `LogisticRegression`, `HistGradientBoostingClassifier`, and `IsotonicRegression` via `scikit-learn`) combined with deterministic clinical rules. Optionally, when a user supplies their own free-tier keys in local `.env` (`GROQ_API_KEY`, `NVIDIA_API_KEY`, `GEMINI_API_KEY`), the assistant can use Groq Whisper (`whisper-large-v3-turbo`) for multilingual audio transcription and Groq/NVIDIA/Gemini to phrase grounded replies in 11 Indian languages without altering any triage level or rule.
 - **AI Coding Assistants**: AI coding assistants (Google Antigravity / Gemini) were used during the hackathon to accelerate scaffolding, GSAP frontend implementation, refactoring, test authoring, and documentation review. All logic, clinical rules, validation results, and tests were inspected and verified by Team `ZE26H04`.
 
 ### Pre-Built Code, Starter Pack & Licences

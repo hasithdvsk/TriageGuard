@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from FULL_CODE.app.assistant import detect_language, extract_intake_hints
 from FULL_CODE.app.main import app
+from FULL_CODE.app.providers import generate_grounded_reply, get_provider_status
 from FULL_CODE.app.service import extract_red_flag_evidence, priority_sort_key
 from FULL_CODE.src.config import CLINICIAN_PIN
 
@@ -172,3 +173,21 @@ def test_api_endpoints_auth_persistence_and_voice_assistant():
         assert parsed.json()["hints"]["age_years"] == 54
         assert parsed.json()["hints"]["sex"] == "F"
         assert parsed.json()["hints"]["spo2_pct"] == 91.0
+
+        # Provider status & transcription fallback (no real API keys required offline)
+        prov = client.get("/assistant/providers")
+        assert prov.status_code == 200
+        pj = prov.json()
+        assert pj["active_llm"] in {"offline", "groq", "nvidia", "gemini"}
+        assert "configured" in pj
+
+        reply_txt, used_prov = generate_grounded_reply("test", "facts", "en-IN", preferred_provider="offline")
+        assert reply_txt is None and used_prov == "offline"
+
+        if not get_provider_status()["stt_available"]:
+            tr_unavail = client.post(
+                "/assistant/transcribe",
+                files={"file": ("voice.webm", b"fake-audio-bytes", "audio/webm")},
+                data={"language": "hi-IN"},
+            )
+            assert tr_unavail.status_code == 503

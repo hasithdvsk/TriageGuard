@@ -141,3 +141,50 @@ export function startSpeechCapture(callbacks: SpeechSessionCallbacks): { stop: (
     },
   };
 }
+
+export interface AudioCaptureCallbacks {
+  onRecorded: (blob: Blob) => void;
+  onError: (message: string) => void;
+  onEnd: () => void;
+}
+
+export async function startAudioRecording(callbacks: AudioCaptureCallbacks): Promise<{ stop: () => void } | null> {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    callbacks.onError("Audio recording is unavailable in this browser.");
+    return null;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const recorder = new MediaRecorder(stream);
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (evt) => {
+      if (evt.data.size > 0) chunks.push(evt.data);
+    };
+    recorder.onerror = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      callbacks.onError("Microphone recording failed.");
+      callbacks.onEnd();
+    };
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      if (blob.size > 0) {
+        callbacks.onRecorded(blob);
+      } else {
+        callbacks.onError("No audio captured. Please speak and try again.");
+      }
+      callbacks.onEnd();
+    };
+    recorder.start();
+    return {
+      stop: () => {
+        if (recorder.state !== "inactive") {
+          recorder.stop();
+        }
+      },
+    };
+  } catch {
+    callbacks.onError("Microphone permission denied or no mic found.");
+    return null;
+  }
+}
