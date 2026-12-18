@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Lock, Menu, ShieldCheck, Unlock, X } from "lucide-react";
+import { Lock, Menu, Unlock, X } from "lucide-react";
 import { api } from "../api/client";
 
 const LANDING_LINKS = [
@@ -66,7 +66,14 @@ export function TopNav() {
             style={{ color: "var(--ink)" }}
             onClick={() => setOpen(false)}
           >
-            <ShieldCheck size={20} strokeWidth={2} style={{ color: "var(--accent)" }} aria-hidden="true" />
+            <img
+              src="/icon-192.png"
+              alt=""
+              width={24}
+              height={24}
+              className="h-6 w-6 rounded-md object-contain"
+              aria-hidden="true"
+            />
             <span>TriageGuard</span>
           </NavLink>
 
