@@ -11,17 +11,6 @@ export function SceneHero() {
       <div className="tg-container">
         <div className="tg-grid">
           <div className="col-span-12 lg:col-span-10 flex flex-col items-start gap-8">
-            <span
-              className="tg-badge"
-              style={{
-                backgroundColor: "var(--surface)",
-                color: "var(--muted)",
-                border: "1px solid var(--line)",
-              }}
-            >
-              Chandrapuri District Hospital · HC-01 / H1
-            </span>
-
             <h1 data-hero-title className="type-72 font-heading" style={{ color: "var(--ink)" }}>
               TriageGuard
             </h1>
