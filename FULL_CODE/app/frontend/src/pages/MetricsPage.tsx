@@ -40,9 +40,20 @@ export function MetricsPage() {
     );
   }
 
-  const vm = data.validation_metrics;
+  const vm = data.validation_metrics ?? data.documented_benchmark;
+  const isDocRef = !data.validation_metrics;
   const base = data.baseline_train_reference;
-  const sim = data.queue_simulation;
+  const sim = data.queue_simulation ?? data.documented_queue_simulation;
+
+  if (!vm) {
+    return (
+      <main className="pb-12">
+        <p className="type-14" style={{ color: "var(--muted)" }}>
+          {data.metrics_notice ?? "Validation metrics unavailable."}
+        </p>
+      </main>
+    );
+  }
 
   const kpis = [
     {
@@ -83,7 +94,8 @@ export function MetricsPage() {
   const pad = 36;
   const sx = (x: number) => pad + x * (w - 2 * pad);
   const sy = (y: number) => h - pad - y * (h - 2 * pad);
-  const calPoints = vm.calibration_curve
+  const calCurve = vm.calibration_curve ?? [];
+  const calPoints = calCurve
     .map((b) => `${sx(b.mean_pred).toFixed(1)},${sy(b.empirical_rate).toFixed(1)}`)
     .join(" ");
 
@@ -99,8 +111,22 @@ export function MetricsPage() {
               Safety &amp; Evaluation Metrics
             </h1>
             <p className="type-14 m-0" style={{ color: "var(--muted)" }}>
-              Temporal holdout ({vm.n_scored.toLocaleString()} Week 4 visits) scored via official evaluate.py — zero leakage.
+              Temporal holdout ({vm.n_scored.toLocaleString()} Week 4 visits) scored via official evaluate.py — zero leakage
+              {isDocRef ? " (documented reference from README.md)." : "."}
             </p>
+            {isDocRef && data.metrics_notice && (
+              <div
+                className="mt-3 rounded-lg border px-4 py-2.5 text-xs leading-relaxed"
+                style={{
+                  borderColor: "var(--brass)",
+                  backgroundColor: "rgba(212, 168, 83, 0.08)",
+                  color: "var(--ink)",
+                }}
+              >
+                <strong style={{ color: "var(--brass)" }}>Documented Holdout Reference Mode:</strong>{" "}
+                {data.metrics_notice}
+              </div>
+            )}
           </div>
 
           {/* KPI Strip (Borderless Architectural Metrics Row) */}
@@ -163,24 +189,33 @@ export function MetricsPage() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t text-xs" style={{ borderColor: "var(--line)" }}>
-                <div>
-                  <div style={{ color: "var(--muted)" }}>Missed emerg</div>
-                  <div className="font-semibold mt-0.5">{vm.cost_breakdown.missed_emergencies}</div>
+              {vm.cost_breakdown ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t text-xs" style={{ borderColor: "var(--line)" }}>
+                  <div>
+                    <div style={{ color: "var(--muted)" }}>Missed emerg</div>
+                    <div className="font-semibold mt-0.5">{vm.cost_breakdown.missed_emergencies}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--muted)" }}>Under-triage</div>
+                    <div className="font-semibold mt-0.5">{vm.cost_breakdown.under_triage_non_emergency}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--muted)" }}>Over-triage</div>
+                    <div className="font-semibold mt-0.5">{vm.cost_breakdown.over_triage}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--muted)" }}>ABSTAIN</div>
+                    <div className="font-semibold mt-0.5">{vm.cost_breakdown.abstain}</div>
+                  </div>
                 </div>
-                <div>
-                  <div style={{ color: "var(--muted)" }}>Under-triage</div>
-                  <div className="font-semibold mt-0.5">{vm.cost_breakdown.under_triage_non_emergency}</div>
+              ) : (
+                <div className="pt-2 border-t text-xs" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
+                  Exact level accuracy (non-abstained):{" "}
+                  <strong style={{ color: "var(--ink)" }}>{(vm.exact_level_accuracy_non_abstained * 100).toFixed(2)}%</strong>
+                  {" · "}Median latency:{" "}
+                  <strong style={{ color: "var(--ink)" }}>{vm.single_patient_inference_ms} ms</strong>
                 </div>
-                <div>
-                  <div style={{ color: "var(--muted)" }}>Over-triage</div>
-                  <div className="font-semibold mt-0.5">{vm.cost_breakdown.over_triage}</div>
-                </div>
-                <div>
-                  <div style={{ color: "var(--muted)" }}>ABSTAIN</div>
-                  <div className="font-semibold mt-0.5">{vm.cost_breakdown.abstain}</div>
-                </div>
-              </div>
+              )}
             </div>
           </section>
 
@@ -195,21 +230,31 @@ export function MetricsPage() {
                   Isotonic-calibrated P(Emergency) vs observed true emergency fraction.
                 </p>
               </div>
-              <svg viewBox={`0 0 ${w} ${h}`} className="w-full max-w-md mx-auto" role="img" aria-label="Calibration reliability plot">
-                <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="var(--line)" />
-                <line x1={pad} y1={pad} x2={pad} y2={h - pad} stroke="var(--line)" />
-                <line x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} stroke="var(--muted)" strokeDasharray="4 4" />
-                {calPoints && <polyline data-dash-svg-line fill="none" stroke="var(--accent)" strokeWidth="2.5" points={calPoints} />}
-                {vm.calibration_curve.map((b) => (
-                  <circle key={b.bin} cx={sx(b.mean_pred)} cy={sy(b.empirical_rate)} r="4" fill="var(--accent)" />
-                ))}
-                <text x={w / 2} y={h - 8} fill="var(--muted)" fontSize="10" textAnchor="middle">
-                  Predicted P(Emergency)
-                </text>
-                <text x={14} y={h / 2} fill="var(--muted)" fontSize="10" transform={`rotate(-90 14 ${h / 2})`} textAnchor="middle">
-                  Observed Rate
-                </text>
-              </svg>
+              {calCurve.length > 0 ? (
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full max-w-md mx-auto" role="img" aria-label="Calibration reliability plot">
+                  <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke="var(--line)" />
+                  <line x1={pad} y1={pad} x2={pad} y2={h - pad} stroke="var(--line)" />
+                  <line x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} stroke="var(--muted)" strokeDasharray="4 4" />
+                  {calPoints && <polyline data-dash-svg-line fill="none" stroke="var(--accent)" strokeWidth="2.5" points={calPoints} />}
+                  {calCurve.map((b) => (
+                    <circle key={b.bin} cx={sx(b.mean_pred)} cy={sy(b.empirical_rate)} r="4" fill="var(--accent)" />
+                  ))}
+                  <text x={w / 2} y={h - 8} fill="var(--muted)" fontSize="10" textAnchor="middle">
+                    Predicted P(Emergency)
+                  </text>
+                  <text x={14} y={h / 2} fill="var(--muted)" fontSize="10" transform={`rotate(-90 14 ${h / 2})`} textAnchor="middle">
+                    Observed Rate
+                  </text>
+                </svg>
+              ) : (
+                <div
+                  className="rounded-lg border p-4 text-xs leading-relaxed my-auto"
+                  style={{ borderColor: "var(--line)", color: "var(--muted)" }}
+                >
+                  Per-bin calibration curve data requires local <code>models/val_metrics.json</code> generated by running{" "}
+                  <code>python -u -m src.train</code> from <code>FULL_CODE/</code> with the H1 dataset in <code>data/</code>.
+                </div>
+              )}
             </div>
           </section>
 
@@ -222,46 +267,56 @@ export function MetricsPage() {
               <p className="type-14 mb-4" style={{ color: "var(--muted)" }}>
                 Unassessable caught via ABSTAIN: {vm.n_abstain_on_unassessable}/{vm.n_unassessable_in_truth}.
               </p>
-              <table className="w-full border-collapse text-xs text-center">
-                <thead>
-                  <tr>
-                    <th className="border p-2 text-left" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
-                      True \ Pred
-                    </th>
-                    {cmCols.map((c) => (
-                      <th key={c} className="border p-2" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
-                        {c}
+              {vm.confusion_true_by_pred ? (
+                <table className="w-full border-collapse text-xs text-center">
+                  <thead>
+                    <tr>
+                      <th className="border p-2 text-left" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
+                        True \ Pred
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {cmRows.map((r) => (
-                    <tr key={r}>
-                      <th className="border p-2 text-left" style={{ borderColor: "var(--line)", color: "var(--ink)" }}>
-                        Level {r}
-                      </th>
-                      {cmCols.map((c) => {
-                        const val = vm.confusion_true_by_pred[r]?.[c] ?? 0;
-                        const isDiag = r === c;
-                        return (
-                          <td
-                            key={c}
-                            className="border p-2 font-mono"
-                            style={{
-                              borderColor: "var(--line)",
-                              backgroundColor: isDiag ? "var(--bg)" : "transparent",
-                              fontWeight: isDiag ? 700 : 400,
-                            }}
-                          >
-                            {val}
-                          </td>
-                        );
-                      })}
+                      {cmCols.map((c) => (
+                        <th key={c} className="border p-2" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
+                          {c}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {cmRows.map((r) => (
+                      <tr key={r}>
+                        <th className="border p-2 text-left" style={{ borderColor: "var(--line)", color: "var(--ink)" }}>
+                          Level {r}
+                        </th>
+                        {cmCols.map((c) => {
+                          const val = vm.confusion_true_by_pred?.[r]?.[c] ?? 0;
+                          const isDiag = r === c;
+                          return (
+                            <td
+                              key={c}
+                              className="border p-2 font-mono"
+                              style={{
+                                borderColor: "var(--line)",
+                                backgroundColor: isDiag ? "var(--bg)" : "transparent",
+                                fontWeight: isDiag ? 700 : 400,
+                              }}
+                            >
+                              {val}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div
+                  className="rounded-lg border p-4 text-xs leading-relaxed"
+                  style={{ borderColor: "var(--line)", color: "var(--muted)" }}
+                >
+                  Full 5×6 confusion matrix counts require local <code>models/val_metrics.json</code> generated by{" "}
+                  <code>FULL_CODE/src/train.py</code> with <code>data/</code> present.
+                </div>
+              )}
             </div>
           </section>
 
@@ -302,14 +357,16 @@ export function MetricsPage() {
                       </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      Non-emergency mean wait ({sim.non_emergencies.fcfs.count.toLocaleString()} visits)
+                  {sim.non_emergencies && (
+                    <div>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        Non-emergency mean wait ({sim.non_emergencies.fcfs.count.toLocaleString()} visits)
+                      </div>
+                      <div className="text-sm font-semibold mt-1" style={{ color: "var(--ink)" }}>
+                        Priority {sim.non_emergencies.triage_priority.mean_min}m vs FCFS {sim.non_emergencies.fcfs.mean_min}m
+                      </div>
                     </div>
-                    <div className="text-sm font-semibold mt-1" style={{ color: "var(--ink)" }}>
-                      Priority {sim.non_emergencies.triage_priority.mean_min}m vs FCFS {sim.non_emergencies.fcfs.mean_min}m
-                    </div>
-                  </div>
+                  )}
                 </div>
               ) : (
                 <p className="type-14 m-0" style={{ color: "var(--muted)" }}>

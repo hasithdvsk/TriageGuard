@@ -140,15 +140,18 @@ class TriageEngine:
         self._rf_w_t = np.vstack(rf_weights).T if rf_weights else None
         self._rf_b = np.array(rf_biases, dtype=float) if rf_biases else None
 
-        # Precompute linear feature names & fast numpy weights for low-latency single-visit inference
+        # Precompute linear feature names & block-sliced weights to avoid sparse hstack on hot paths
         word_names = [f"word: {w}" for w in self.tfidf_word.get_feature_names_out()]
-        char_names = [f"char: {c}" for c in self.tfidf_char.get_feature_names_out()]
         tab_names = [f"vital: {t}" for t in self.tab_cols]
-        self._lin_feature_names = word_names + char_names + tab_names
+        self._nw = len(word_names)
+        self._nc = len(self.tfidf_char.get_feature_names_out())
+        self._word_names = word_names
+        self._tab_names = tab_names
         self._emerg_coef = self.lr_emerg.coef_[0] if hasattr(self.lr_emerg, "coef_") else None
         self._imp_stats = getattr(self.tab_imputer, "statistics_", None)
         self._scale_mean = getattr(self.tab_scaler, "mean_", None)
         self._scale_std = getattr(self.tab_scaler, "scale_", None)
+        self._has_fast_scaler = self._imp_stats is not None and self._scale_std is not None
         self._svd_comp_t = self.svd.components_.T if hasattr(self.svd, "components_") else None
         self._lr_lvl_wt = self.lr_level.coef_.T if hasattr(self.lr_level, "coef_") else None
         self._lr_lvl_b = self.lr_level.intercept_ if hasattr(self.lr_level, "intercept_") else None
@@ -156,6 +159,11 @@ class TriageEngine:
         self._lr_em_b = float(self.lr_emerg.intercept_[0]) if hasattr(self.lr_emerg, "intercept_") else 0.0
         self._lr_dept_wt = self.lr_dept.coef_.T if hasattr(self.lr_dept, "coef_") else None
         self._lr_dept_b = self.lr_dept.intercept_ if hasattr(self.lr_dept, "intercept_") else None
+
+    def _linear_dot(self, Xw: Any, Xc: Any, X_tab_scaled: np.ndarray, wt: np.ndarray) -> np.ndarray:
+        """Compute [Xw, Xc, X_tab_scaled] @ wt without allocating concatenated sparse matrices."""
+        nw, nc = self._nw, self._nc
+        return np.asarray(Xw @ wt[:nw]) + np.asarray(Xc @ wt[nw:nw + nc]) + (X_tab_scaled @ wt[nw + nc:])
 
     @classmethod
     def load(cls, path=None) -> "TriageEngine":
@@ -182,44 +190,50 @@ class TriageEngine:
 
     def _transform_meta(self, df: pd.DataFrame):
         X_tab, meta_df, text_main, text_char = build_features(df)
-        X_tab = X_tab[self.tab_cols]
+        raw_tab = np.column_stack([X_tab[c].to_numpy(dtype=float) for c in self.tab_cols])
 
         Xw = self.tfidf_word.transform(text_main)
         Xc = self.tfidf_char.transform(text_char)
-        X_text = hstack([Xw, Xc]).tocsr()
 
-        if self._imp_stats is not None and self._scale_mean is not None and self._scale_std is not None:
-            raw_tab = X_tab.to_numpy(dtype=float, copy=True)
-            nan_mask = np.isnan(raw_tab)
+        if self._has_fast_scaler:
+            X_tab_scaled = raw_tab.copy()
+            nan_mask = np.isnan(X_tab_scaled)
             if nan_mask.any():
-                raw_tab[nan_mask] = np.take(self._imp_stats, np.where(nan_mask)[1])
-            X_tab_scaled = (raw_tab - self._scale_mean) / self._scale_std
+                X_tab_scaled[nan_mask] = np.take(self._imp_stats, np.where(nan_mask)[1])
+            if self._scale_mean is not None:
+                X_tab_scaled = (X_tab_scaled - self._scale_mean) / self._scale_std
+            else:
+                X_tab_scaled = X_tab_scaled / self._scale_std
         else:
-            X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab))
-
-        X_lin = hstack([X_text, X_tab_scaled]).tocsr()
+            X_tab_scaled = self.tab_scaler.transform(self.tab_imputer.transform(X_tab[self.tab_cols]))
 
         if self._lr_lvl_wt is not None and self._lr_lvl_b is not None:
-            lvl_logits = np.asarray(X_lin @ self._lr_lvl_wt) + self._lr_lvl_b
+            lvl_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_lvl_wt) + self._lr_lvl_b
             lvl_logits -= lvl_logits.max(axis=1, keepdims=True)
             lvl_exp = np.exp(lvl_logits)
             p_lr_lvl = lvl_exp / lvl_exp.sum(axis=1, keepdims=True)
         else:
+            X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
             p_lr_lvl = self.lr_level.predict_proba(X_lin)
 
         if self._lr_em_w is not None:
-            em_logits = np.asarray(X_lin @ self._lr_em_w).reshape(-1, 1) + self._lr_em_b
+            em_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_em_w).reshape(-1, 1) + self._lr_em_b
             p_lr_em = 1.0 / (1.0 + np.exp(-np.clip(em_logits, -30.0, 30.0)))
         else:
+            X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
             p_lr_em = self.lr_emerg.predict_proba(X_lin)[:, 1:2]
 
-        svd_feats = np.asarray(X_text @ self._svd_comp_t) if self._svd_comp_t is not None else self.svd.transform(X_text)
+        if self._svd_comp_t is not None:
+            svd_feats = np.asarray(Xw @ self._svd_comp_t[:self._nw]) + np.asarray(Xc @ self._svd_comp_t[self._nw:])
+        else:
+            svd_feats = self.svd.transform(hstack([Xw, Xc]).tocsr())
 
         rf_probs = np.zeros((len(df), len(RED_FLAG_CODES)), dtype=float)
         if self._rf_w_t is not None and self._rf_b is not None:
-            logits = np.asarray(X_lin @ self._rf_w_t) + self._rf_b
+            logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._rf_w_t) + self._rf_b
             rf_probs[:, self._rf_active_idx] = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
         else:
+            X_lin = hstack([Xw, Xc, X_tab_scaled]).tocsr()
             for j, code in enumerate(RED_FLAG_CODES):
                 clf = self.rf_models.get(code)
                 if clf is not None:
@@ -227,33 +241,29 @@ class TriageEngine:
 
         rf_max = rf_probs.max(axis=1, keepdims=True)
         rf_sum = rf_probs.sum(axis=1, keepdims=True)
-        X_meta = np.hstack([X_tab.values, svd_feats, p_lr_lvl, p_lr_em, rf_max, rf_sum, rf_probs])
-        return X_tab, meta_df, X_lin, X_meta, rf_probs
+        X_meta = np.hstack([raw_tab, svd_feats, p_lr_lvl, p_lr_em, rf_max, rf_sum, rf_probs])
+        return X_tab, meta_df, Xw, Xc, X_tab_scaled, X_meta, rf_probs
 
-    def _explain_row(self, row_csr: Any, top_k: int = 5) -> list[dict[str, Any]]:
+    def _explain_row(self, w_csr: Any, tab_row: np.ndarray, top_k: int = 5) -> list[dict[str, Any]]:
         """Extract top positive word/clinical feature drivers from the linear emergency expert."""
-        if self._emerg_coef is None or row_csr.nnz == 0:
+        if self._emerg_coef is None:
             return []
-        idx = row_csr.indices
-        vals = row_csr.data * self._emerg_coef[idx]
-        pos_mask = vals > 0.05
-        if not np.any(pos_mask):
-            return []
-        pos_idx = idx[pos_mask]
-        pos_vals = vals[pos_mask]
-        order = np.argsort(-pos_vals)
-        out: list[dict[str, Any]] = []
-        for pos in order:
-            feat = self._lin_feature_names[int(pos_idx[pos])]
-            if feat.startswith("char: "):
-                continue
-            out.append({"feature": feat, "weight": round(float(pos_vals[pos]), 3)})
-            if len(out) >= top_k:
-                break
-        return out
+        candidates: list[tuple[float, str]] = []
+        if w_csr.nnz > 0:
+            w_idx = w_csr.indices
+            w_vals = w_csr.data * self._emerg_coef[w_idx]
+            for j in range(len(w_idx)):
+                if w_vals[j] > 0.05:
+                    candidates.append((float(w_vals[j]), self._word_names[int(w_idx[j])]))
+        tab_coef = self._emerg_coef[self._nw + self._nc:]
+        t_vals = tab_row * tab_coef
+        for j in np.where(t_vals > 0.05)[0]:
+            candidates.append((float(t_vals[j]), self._tab_names[int(j)]))
+        candidates.sort(key=lambda x: -x[0])
+        return [{"feature": feat, "weight": round(val, 3)} for val, feat in candidates[:top_k]]
 
     def predict_batch(self, df: pd.DataFrame, return_details: bool = False):
-        X_tab, meta_df, X_lin, X_meta, rf_probs = self._transform_meta(df)
+        X_tab, meta_df, Xw, Xc, X_tab_scaled, X_meta, rf_probs = self._transform_meta(df)
 
         # Uncalibrated HGB probs -> isotonic calibrated probs
         raw_lvl = self.hgb_level.predict_proba(X_meta)
@@ -284,10 +294,10 @@ class TriageEngine:
         # Department probabilities
         dept_classes = list(self.lr_dept.classes_)
         if self._lr_dept_wt is not None and self._lr_dept_b is not None:
-            dept_logits = np.asarray(X_lin @ self._lr_dept_wt) + self._lr_dept_b
+            dept_logits = self._linear_dot(Xw, Xc, X_tab_scaled, self._lr_dept_wt) + self._lr_dept_b
             dept_best_idx = np.argmax(dept_logits, axis=1)
         else:
-            dept_probs = self.lr_dept.predict_proba(X_lin)
+            dept_probs = self.lr_dept.predict_proba(hstack([Xw, Xc, X_tab_scaled]).tocsr())
             dept_best_idx = np.argmax(dept_probs, axis=1)
 
         rows = []
@@ -352,7 +362,7 @@ class TriageEngine:
                         "spo2_pct": None if pd.isna(meta_df["spo2"].iloc[i]) else float(meta_df["spo2"].iloc[i]),
                         "n_usable_vitals": n_usable,
                     },
-                    "ml_explanations": self._explain_row(X_lin[i]),
+                    "ml_explanations": self._explain_row(Xw[i], X_tab_scaled[i]),
                     "normalized_complaint": meta_df["norm_complaint"].iloc[i],
                     "ml_suggested_level": ml_actions[i],
                     "was_escalated_by_rule": bool(

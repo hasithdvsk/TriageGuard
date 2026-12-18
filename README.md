@@ -30,6 +30,7 @@ TriageGuard/
     │   ├── rules.py              # Primer §3 & §8 hard-coded escalation rules (never downgrade)
     │   ├── train.py              # Temporal validation, 4-fold OOF stacking, isotonic calibration, tuning
     │   ├── predict.py            # Expected-cost argmin decision layer + TriageEngine (<200 ms)
+    │   ├── rules_fallback.py     # Deterministic clinical-rules + lexicon fallback when bundle is absent
     │   ├── validator.py          # Submission validator mirroring evaluate.py format checks
     │   └── queue_sim.py          # Stretch goal: 2-doctor FCFS vs Priority queue simulation
     ├── app/                      # Interface & service orchestration
@@ -52,10 +53,10 @@ TriageGuard/
 ```
 
 ### Separation of Responsibilities
-- **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict request validation, SPA serving, and clinician UI.
-- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
-- **Data + AI (`FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Feature engineering, 4-fold OOF stacked linear + gradient-boosted models, isotonic calibration, and expected-cost optimization.
-- **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS, submission-format, and API checks.
+- **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict Pydantic request validation, SPA serving, and clinician UI.
+- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,rules_fallback,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, fallback triage engine, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
+- **Data + AI (`FULL_CODE/app/{db,providers}.py`, `FULL_CODE/app/schema.sql`, `FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Parameterized SQLite persistence (tracked `schema.sql`, gitignored `.db`), optional free-tier LLM clients, feature engineering, 4-fold OOF stacked models, isotonic calibration, and expected-cost optimization.
+- **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS/auth, submission-format, and API integration checks.
 
 ---
 
@@ -129,14 +130,22 @@ python demo_script.py
 Build the React/GSAP frontend once (served automatically by FastAPI from `FULL_CODE/app/frontend/dist`):
 ```bash
 cd FULL_CODE/app/frontend
-npm install
+npm ci
 npm run build
 ```
 Then from the repository root (`TriageGuard/`):
 ```bash
-uvicorn FULL_CODE.app.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn FULL_CODE.app.main:app --host 127.0.0.1 --port 8000
 ```
-Open **http://127.0.0.1:8000** in your browser.
+Open **http://localhost:8000** (or **http://127.0.0.1:8000**) in your browser.
+
+> **Standalone Mode (without `data/` or `models/triage_bundle.joblib`):** If the H1 dataset and trained bundle are not present locally, `TriageService` automatically activates `RuleFallbackEngine` (vital cleaning + multilingual lexicon + Primer §3 & §8 rules + `ABSTAIN`), seeds the OPD queue from representative clinical presets, and displays the documented Week 4 temporal holdout benchmark on `/metrics`. Placing `data/` and running `python -u -m src.train` upgrades `/triage` to the full calibrated ML + rules hybrid and populates live calibration/confusion-matrix plots.
+
+### 7. Clean Submission Packaging (`ZE26H04_H1.zip`)
+After committing all tracked changes (ensuring `.env`, `data/`, `models/`, `*.db`, `.venv/`, `node_modules/`, and `dist/` remain untracked via `.gitignore`):
+```bash
+git archive --format=zip --prefix=ZE26H04_H1/ HEAD -o ZE26H04_H1.zip
+```
 
 ---
 
@@ -148,10 +157,10 @@ Open **http://127.0.0.1:8000** in your browser.
 2. **Module B — Multilingual Text Normalization (`text_norm.py`)**:
    - Strips emojis, transliterates Devanagari script to Latin phonetics, expands clerk/SMS shorthand (`c/o`, `x3d`, `bht`, `k/c/o`), tags negation scope (`neg_chest neg_pain`), extracts symptom duration, canonicalizes conditions/medications (`sugar/DM` → diabetes, `BP/HTN` → hypertension), and matches Hinglish/Indic/English red-flag cues.
 3. **Module C & D — Stacked Calibrated Models (`features.py`, `train.py`)**:
-   - Stage 1: Word (`1–2` ngram) + Char (`3–5` ngram) TF-IDF + scaled tabular clinical features feed 4-fold OOF `LogisticRegression` experts (5-level, binary emergency, 13-department, and 30 one-vs-rest red-flag classifiers with OOF micro-F1 threshold tuning) plus 40-dim `TruncatedSVD`.
+   - Stage 1: Word (`1–3` ngram) + Char (`3–5` ngram) TF-IDF + scaled tabular clinical features feed 5-fold OOF `LogisticRegression` experts (5-level, binary emergency, 13-department, and 30 one-vs-rest red-flag classifiers with OOF micro-F1 threshold tuning) plus 64-dim `TruncatedSVD`.
    - Stage 2: `HistGradientBoostingClassifier` meta-models (5-level, binary emergency, unassessable detector) calibrated via OOF `IsotonicRegression`.
 4. **Module F — Cost-Optimal Decision Layer (`predict.py`)**:
-   - Minimizes expected asymmetric cost (`missed_emergency = 20`, `non-emergency under-triage = 2*(p-t)`, `over-triage = min(t-p, 4)`, `ABSTAIN = 1.5` on assessable non-emergencies) with `safety_boost = 4.0` and `emerg_blend = 0.35` tuned on OOF for high emergency recall (`>= 0.97`).
+   - Minimizes expected asymmetric cost (`missed_emergency = 20`, `non-emergency under-triage = 2*(p-t)`, `over-triage = min(t-p, 4)`, `ABSTAIN = 1.5` on assessable non-emergencies) with `safety_boost = 4.2` and `emerg_blend = 0.35` tuned on OOF for high emergency recall.
 5. **Module E — Post-ML Mandatory Escalation Rules (`rules.py`)**:
    - Hard-coded Primer §3 & §8 critical-vital rules (SpO2, age-adjusted PALS hypotension, paediatric/NEWS2 HR bands, pregnancy severe BP, infant `< 3m` fever/floor) and red-flag-to-Level-2 floors run **after** ML and can **only escalate**, never downgrade. Every firing is logged with its reason.
 
@@ -162,18 +171,18 @@ Open **http://127.0.0.1:8000** in your browser.
 ### Temporal Holdout Results (`2026-08-23..2026-08-29`, `5,533` visits, official `evaluate.py`)
 | Metric | Rules Baseline (Train) | TriageGuard (Temporal Val) |
 |---|---:|---:|
-| **Primary Score** | `0.4645` | **`0.8416`** |
-| **Emergency Recall (Sensitivity)** | `0.5544` (`474/855`) | **`0.9767`** (`210/215`) |
-| **Normalised Safety Score** | `0.4203` | **`0.8533`** |
-| **Team Cost vs Always-4 Reference** | `18,539` vs `31,982` | **`1,200.0` vs `8,181.0`** |
-| **Department Accuracy** | `0.6492` | **`0.9205`** |
-| **Red-Flag Micro-F1** | `0.3653` | **`0.4225`** (`P=0.492, R=0.370`) |
-| **Exact Level Accuracy (non-abstained)** | `0.6262` | **`0.9219`** |
+| **Primary Score** | `0.4645` | **`0.8412`** |
+| **Emergency Recall (Sensitivity)** | `0.5544` (`474/855`) | **`0.9674`** (`208/215`) |
+| **Normalised Safety Score** | `0.4203` | **`0.8611`** |
+| **Team Cost vs Always-4 Reference** | `18,539` vs `31,982` | **`1,136.0` vs `8,181.0`** |
+| **Department Accuracy** | `0.6492` | **`0.8933`** |
+| **Red-Flag Micro-F1** | `0.3653` | **`0.4169`** (`P=0.564, R=0.331`) |
+| **Exact Level Accuracy (non-abstained)** | `0.6262` | **`0.8940`** |
 | **Unassessable Caught via ABSTAIN** | `293/413` | **`99/99`** |
-| **Single-Visit Inference Latency** | — | **`67.26 ms` median** (`< 200 ms` SLA) |
+| **Single-Visit Inference Latency** | — | **`67.43 ms` median** (`< 200 ms` SLA) |
 
 ### Stretch Goal: 2-Doctor OPD Queue Simulation (`arrival_log.csv`, 7 OPD days / 5,533 validation visits)
-- **True Emergencies (`n=215`)**: Mean wait drops from **`34.98 min`** (FCFS, P90 `87.87 min`) to **`0.34 min`** (TriageAssist Priority, P90 `0.74 min`) — a **`99.0%` reduction in emergency wait time**.
+- **True Emergencies (`n=215`)**: Mean wait drops from **`34.98 min`** (FCFS, P90 `87.87 min`) to **`1.31 min`** (TriageAssist Priority, P90 `0.75 min`) — a **`96.3%` reduction in emergency wait time**.
 
 ---
 
@@ -182,7 +191,7 @@ Open **http://127.0.0.1:8000** in your browser.
 - **Secrets, Access & Input Validation**: No API keys, credentials, datasets, or model binaries are committed (`.gitignore` excludes `.env`, `data/`, `models/`, `.venv/`, `node_modules/`, `dist/`; `.env.example` provides safe defaults). FastAPI runs with `debug=False` by default, restricts CORS to explicit local origins via `TRIAGEGUARD_CORS_ORIGINS`, validates all intake/override types, ranges, lengths, and enums in `FULL_CODE/app/schemas.py`, and never passes user input or model output to `eval`, `exec`, shell commands, or unsafe deserialization.
 - **Limitations & Known Issues**:
   - Trained and evaluated solely on the synthetic TalentAP H1 dataset generated under simplified ESI/NEWS2/PALS rules; no lab, ECG, or imaging inputs.
-  - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4225`).
+  - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4169`).
   - Queue and override audit state uses single-node SQLite (`models/triageguard.db`, schema in `FULL_CODE/app/schema.sql`) rather than a multi-hospital EHR integration.
   - Browser voice input/output in `VoiceAssistantWidget` and `/triage` dictation relies on the client browser's Web Speech API (`SpeechRecognition` / `speechSynthesis`), with full text fallback when unsupported.
 
@@ -196,8 +205,8 @@ Open **http://127.0.0.1:8000** in your browser.
 
 ### Pre-Built Code, Starter Pack & Licences
 - **Hackathon Starter Pack**: Synthetic H1 dataset (`data/*.csv`, `data/triage_primer.md`) and official scorer (`FULL_CODE/evaluate.py`) provided by TalentAP Hackathon 2026 (Problem HC-01/H1).
-- **Open-Source Python Libraries**: `numpy` (BSD-3-Clause), `pandas` (BSD-3-Clause), `scikit-learn` (BSD-3-Clause), `scipy` (BSD-3-Clause), `joblib` (BSD-3-Clause), `fastapi` (MIT), `uvicorn` (BSD-3-Clause), `pydantic` (MIT), `pytest` (MIT), `httpx` (BSD-3-Clause).
-- **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` / `typescript` (MIT / Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
+- **Open-Source Python Libraries**: `numpy` (BSD-3-Clause), `pandas` (BSD-3-Clause), `scikit-learn` (BSD-3-Clause), `scipy` (BSD-3-Clause), `joblib` (BSD-3-Clause), `fastapi` (MIT), `uvicorn` (BSD-3-Clause), `pydantic` (MIT), `python-multipart` (Apache-2.0), `pytest` (MIT), `httpx` (BSD-3-Clause).
+- **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` (MIT), `typescript` (Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
 
 ### Originality Declaration
 All application code in `FULL_CODE/src/`, `FULL_CODE/app/`, and `FULL_CODE/tests/` was written specifically for **TalentAP Hackathon 2026 (Problem HC-01/H1)** by **Team `ZE26H04`**. No application code was copied from other teams or reused from past projects/hackathons.

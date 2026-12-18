@@ -16,7 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.cleaning import clean_single_record  # noqa: E402
-from src.rules import RuleEvalResult, apply_post_ml_escalation, evaluate_vital_rules_row  # noqa: E402
+from src.rules import apply_post_ml_escalation, evaluate_vital_rules_row  # noqa: E402
 from src.text_norm import normalize_conditions_and_meds, normalize_text  # noqa: E402
 from src.predict import cost_optimal_actions  # noqa: E402
 

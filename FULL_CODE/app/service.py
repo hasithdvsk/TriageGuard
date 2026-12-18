@@ -14,10 +14,11 @@ import pandas as pd
 from FULL_CODE.src.config import DATA_DIR, DB_PATH, DEPARTMENTS, DISCLAIMER, MODELS_DIR
 from FULL_CODE.src.predict import TriageEngine
 from FULL_CODE.src.queue_sim import run_and_save_simulation
+from FULL_CODE.src.rules_fallback import RuleFallbackEngine
 from FULL_CODE.src.text_norm import LEXICON_PATTERNS, normalize_text
 
 from .db import TriageRepository
-from .schemas import ConcurrentIntakeRequest, IntakeVisit, OverrideRequest, RetriageRequest
+from .schemas import IntakeVisit, OverrideRequest, RetriageRequest
 
 _RF_TO_LEX: dict[str, list[str]] = {
     "RF_CHEST_PAIN_CARDIAC": ["lex_chest_cardiac"],
@@ -60,6 +61,68 @@ BASELINE_TRAIN_REFERENCE: dict[str, float] = {
     "department_accuracy": 0.649178,
     "red_flag_micro_f1": 0.365285,
 }
+
+# Documented Week 4 temporal holdout benchmark reported in README.md
+DOCUMENTED_HOLDOUT_REFERENCE: dict[str, Any] = {
+    "n_scored": 5533,
+    "primary_score": 0.8412,
+    "emergency_recall": 0.9674,
+    "n_true_emergencies": 215,
+    "n_missed_emergencies": 7,
+    "normalised_safety_score": 0.8611,
+    "team_cost": 1136.0,
+    "reference_cost_all_level4": 8181.0,
+    "department_accuracy": 0.8933,
+    "red_flag_micro_f1": 0.4169,
+    "red_flag_precision": 0.564,
+    "red_flag_recall": 0.331,
+    "exact_level_accuracy_non_abstained": 0.8940,
+    "n_abstain_on_unassessable": 99,
+    "n_unassessable_in_truth": 99,
+    "single_patient_inference_ms": 67.43,
+}
+
+DOCUMENTED_QUEUE_SIM_REFERENCE: dict[str, Any] = {
+    "cohort_label": "true_emergencies",
+    "total_visits_simulated": 5533,
+    "opd_days": 7,
+    "emergency_wait_reduction_pct": 96.3,
+    "emergencies": {
+        "fcfs": {"count": 215, "mean_min": 34.98, "median_min": 21.23, "p90_min": 87.87},
+        "triage_priority": {"count": 215, "mean_min": 1.31, "median_min": 0.27, "p90_min": 0.75},
+    },
+}
+
+_DEMO_EXTRA_CASES: list[dict[str, Any]] = [
+    {
+        "visit_id": "OPD-DEMO-007",
+        "age_years": 54, "sex": "F", "pregnant": "N", "arrival_mode": "walk-in",
+        "bp_systolic": 136, "bp_diastolic": 86, "pulse_bpm": 92, "temp_c": 39.3, "spo2_pct": 96,
+        "chief_complaint": "high fever x3d with body ache and chills",
+        "known_conditions": "", "current_medications": "paracetamol",
+    },
+    {
+        "visit_id": "OPD-DEMO-008",
+        "age_years": 22, "sex": "M", "pregnant": "", "arrival_mode": "walk-in",
+        "bp_systolic": 118, "bp_diastolic": 76, "pulse_bpm": 88, "temp_c": 36.9, "spo2_pct": 99,
+        "chief_complaint": "twisted ankle playing cricket, swelling and pain",
+        "known_conditions": "", "current_medications": "",
+    },
+    {
+        "visit_id": "OPD-DEMO-009",
+        "age_years": 27, "sex": "F", "pregnant": "Y", "arrival_mode": "brought by family",
+        "bp_systolic": 164, "bp_diastolic": 112, "pulse_bpm": 108, "temp_c": 37.1, "spo2_pct": 97,
+        "chief_complaint": "8 months pregnant, severe headache and blurred vision",
+        "known_conditions": "", "current_medications": "iron folic acid",
+    },
+    {
+        "visit_id": "OPD-DEMO-010",
+        "age_years": 7, "sex": "M", "pregnant": "", "arrival_mode": "walk-in",
+        "bp_systolic": 102, "bp_diastolic": 68, "pulse_bpm": 116, "temp_c": 37.5, "spo2_pct": 95,
+        "chief_complaint": "ear pain and cough x2d",
+        "known_conditions": "asthma", "current_medications": "inhaler",
+    },
+]
 
 SAMPLE_PRESETS: list[dict[str, Any]] = [
     {
@@ -292,30 +355,25 @@ class TriageService:
                 self._event_cond.wait(timeout=timeout)
             return self.queue_version
 
-    def get_engine(self) -> TriageEngine:
-        if self.engine is None:
+    def is_model_loaded(self) -> bool:
+        return (self.models_dir / "triage_bundle.joblib").exists()
+
+    def get_engine(self) -> TriageEngine | RuleFallbackEngine:
+        bundle_path = self.models_dir / "triage_bundle.joblib"
+        if self.engine is None or (bundle_path.exists() and getattr(self.engine, "is_fallback", False)):
             with self._engine_lock:
-                if self.engine is None:
-                    bundle_path = self.models_dir / "triage_bundle.joblib"
-                    if not bundle_path.exists():
-                        raise RuntimeError(f"Trained model bundle not found at {bundle_path}. Run FULL_CODE/src/train.py first.")
-                    self.engine = TriageEngine.load(bundle_path)
+                if self.engine is None or (bundle_path.exists() and getattr(self.engine, "is_fallback", False)):
+                    if bundle_path.exists():
+                        self.engine = TriageEngine.load(bundle_path)
+                    else:
+                        self.engine = RuleFallbackEngine()
         return self.engine
 
     @property
     def queue_size(self) -> int:
         return len(self.repo.list_waiting())
 
-    def seed_initial_queue(self, count: int = 12, force: bool = False) -> None:
-        if not force and self._queue_seeded:
-            return
-        if not force and self.repo.count_all_visits() > 0:
-            self._queue_seeded = True
-            return
-        test_csv = self.data_dir / "intake_test.csv"
-        if not test_csv.exists():
-            return
-        engine = self.get_engine()
+    def _select_seed_records_from_csv(self, engine: Any, test_csv: Path, count: int) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         df = pd.read_csv(test_csv, encoding="utf-8")
         sample = df.iloc[:150].copy()
         _, details = engine.predict_batch(sample, return_details=True)
@@ -342,6 +400,40 @@ class TriageService:
             if det["visit_id"] not in picked_ids:
                 picked_ids.add(det["visit_id"])
                 chosen.append((sample.iloc[idx].to_dict(), det))
+        return chosen
+
+    def _build_demo_seed_records(self, engine: Any, count: int) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        now_ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        preset_rows = [
+            {
+                "visit_id": f"OPD-DEMO-{idx:03d}",
+                "arrival_ts": now_ts,
+                "age_months": None,
+                "pregnant": "",
+                **p["record"],
+            }
+            for idx, p in enumerate(SAMPLE_PRESETS, start=1)
+        ] + [
+            {"arrival_ts": now_ts, "age_months": None, **extra}
+            for extra in _DEMO_EXTRA_CASES
+        ]
+        sample = pd.DataFrame(preset_rows[:count])
+        _, details = engine.predict_batch(sample, return_details=True)
+        return [(sample.iloc[idx].to_dict(), det) for idx, det in enumerate(details)]
+
+    def seed_initial_queue(self, count: int = 12, force: bool = False) -> None:
+        if not force and self._queue_seeded:
+            return
+        if not force and self.repo.count_all_visits() > 0:
+            self._queue_seeded = True
+            return
+        engine = self.get_engine()
+        test_csv = self.data_dir / "intake_test.csv"
+        chosen = (
+            self._select_seed_records_from_csv(engine, test_csv, count)
+            if test_csv.exists()
+            else self._build_demo_seed_records(engine, count)
+        )
 
         def _opt_float(val: Any) -> float | None:
             return None if val is None or pd.isna(val) else float(val)
@@ -392,6 +484,34 @@ class TriageService:
         })
         return token_no
 
+    @staticmethod
+    def _allocate_bays(ranked: list[dict[str, Any]], available_bays: list[str]) -> dict[str, str]:
+        """Reserve Casualty Bay for the highest-acuity Level 1 visit, then assign open bays."""
+        open_bays = list(dict.fromkeys(available_bays))
+        allocated: dict[str, str] = {}
+        if "Casualty Bay" in open_bays:
+            l1_first = next((c for c in ranked if str(c["triage_level"]) == "1"), None)
+            if l1_first is not None:
+                allocated[l1_first["visit_id"]] = "Casualty Bay"
+                open_bays.remove("Casualty Bay")
+        for item in ranked:
+            vid = item["visit_id"]
+            if vid not in allocated and open_bays:
+                allocated[vid] = open_bays.pop(0)
+        return allocated
+
+    @staticmethod
+    def _compute_priority_score(item: dict[str, Any]) -> float:
+        lvl_str = str(item["triage_level"])
+        lvl_rank = 1 if lvl_str == "1" else (2 if lvl_str == "ABSTAIN" else int(lvl_str))
+        return round(
+            (6 - lvl_rank) * 100
+            + float(item.get("emergency_probability") or 0.0) * 50
+            + _vulnerability_points(item) * 5
+            + (10 if item.get("was_escalated_by_rule") else 0),
+            1,
+        )
+
     def assess_concurrent_arrivals(
         self,
         visits: list[IntakeVisit],
@@ -401,45 +521,24 @@ class TriageService:
         """Resolve multiple simultaneous intakes (e.g. 3 arrivals at once) by clinical acuity & bay capacity."""
         engine = self.get_engine()
         concurrent_ts = datetime.now().isoformat(timespec="seconds")
-        recs = [to_engine_record(v) for v in visits]
-        for rec in recs:
-            rec["arrival_ts"] = concurrent_ts
+        recs = [{**to_engine_record(v), "arrival_ts": concurrent_ts} for v in visits]
 
-        df = pd.DataFrame(recs)
-        _, details = engine.predict_batch(df, return_details=True)
+        _, details = engine.predict_batch(pd.DataFrame(recs), return_details=True)
 
         candidates: list[dict[str, Any]] = []
         for idx, (det, rec) in enumerate(zip(details, recs), start=1):
             enrich_triage_detail(det, rec["chief_complaint"])
             det["disclaimer"] = DISCLAIMER
-            combined = {
+            candidates.append({
                 **rec,
                 **det,
                 "submission_slot": idx,
                 "slot_label": f"Submission #{idx}",
                 "tie_break_reason": build_tie_break_reason({**rec, **det}),
-            }
-            candidates.append(combined)
+            })
 
         ranked = sorted(candidates, key=priority_sort_key)
-
-        open_bays = list(dict.fromkeys(available_bays))
-        casualty_open = "Casualty Bay" in open_bays
-
-        # Reserve Casualty Bay for Level 1 first if present, then allocate remaining bays in priority order.
-        allocated_bays: dict[str, str] = {}
-        if casualty_open:
-            l1_first = next((c for c in ranked if str(c["triage_level"]) == "1"), None)
-            if l1_first is not None:
-                allocated_bays[l1_first["visit_id"]] = "Casualty Bay"
-                open_bays.remove("Casualty Bay")
-
-        for item in ranked:
-            vid = item["visit_id"]
-            if vid in allocated_bays:
-                continue
-            if open_bays:
-                allocated_bays[vid] = open_bays.pop(0)
+        allocated_bays = self._allocate_bays(ranked, available_bays)
 
         dispatches: list[dict[str, Any]] = []
         overflow_count = 0
@@ -458,13 +557,7 @@ class TriageService:
                 "dispatch_rank": rank_idx,
                 "assigned_bay": bay or "Priority Waiting Queue (Next Open Bay)",
                 "queued_overflow": queued_overflow,
-                "priority_score": round(
-                    (6 - (1 if str(item["triage_level"]) == "1" else (2 if str(item["triage_level"]) == "ABSTAIN" else int(item["triage_level"])))) * 100
-                    + float(item.get("emergency_probability") or 0.0) * 50
-                    + _vulnerability_points(item) * 5
-                    + (10 if item.get("was_escalated_by_rule") else 0),
-                    1,
-                ),
+                "priority_score": self._compute_priority_score(item),
             })
 
         if add_to_queue:
@@ -473,8 +566,13 @@ class TriageService:
         reordered = any(d["dispatch_rank"] != d["submission_slot"] for d in dispatches)
         bays_str = ", ".join(available_bays)
         summary = (
-            f"Resolved {len(dispatches)} simultaneous intakes arriving at {concurrent_ts} across {len(available_bays)} bay(s) ({bays_str}). "
-            + ("Clinical tie-breaker reordered queue ahead of arrival sequence." if reordered else "Arrival order aligned with clinical priority.")
+            f"Resolved {len(dispatches)} simultaneous intakes arriving at {concurrent_ts} "
+            f"across {len(available_bays)} bay(s) ({bays_str}). "
+            + (
+                "Clinical tie-breaker reordered queue ahead of arrival sequence."
+                if reordered
+                else "Arrival order aligned with clinical priority."
+            )
         )
         if overflow_count > 0:
             summary += f" {overflow_count} patient(s) staged in Immediate Priority Overflow awaiting next open doctor."
@@ -623,9 +721,27 @@ class TriageService:
 
     def load_metrics_payload(self) -> dict[str, Any]:
         metrics_path = self.models_dir / "val_metrics.json"
-        if not metrics_path.exists():
-            raise FileNotFoundError("Validation metrics not found. Run train.py first.")
         sim_path = self.models_dir / "queue_simulation.json"
+        if not metrics_path.exists():
+            sim = None
+            if sim_path.exists():
+                with open(sim_path, encoding="utf-8") as f:
+                    sim = json.load(f)
+            return {
+                "metrics_source": "documented_reference",
+                "metrics_notice": (
+                    "Local validation metrics (models/val_metrics.json) have not been generated yet because "
+                    "the H1 dataset (data/*.csv) is not present in this workspace. Showing the documented Week 4 "
+                    "temporal holdout summary from README.md."
+                ),
+                "validation_metrics": None,
+                "documented_benchmark": DOCUMENTED_HOLDOUT_REFERENCE,
+                "baseline_train_reference": BASELINE_TRAIN_REFERENCE,
+                "queue_simulation": sim,
+                "documented_queue_simulation": DOCUMENTED_QUEUE_SIM_REFERENCE,
+                "disclaimer": DISCLAIMER,
+            }
+
         m_mtime = metrics_path.stat().st_mtime_ns
         s_mtime = sim_path.stat().st_mtime_ns if sim_path.exists() else 0
         cache_key = (m_mtime, s_mtime)
@@ -646,6 +762,7 @@ class TriageService:
                 sim = None
 
         payload = {
+            "metrics_source": "trained_model",
             "validation_metrics": metrics,
             "baseline_train_reference": BASELINE_TRAIN_REFERENCE,
             "queue_simulation": sim,

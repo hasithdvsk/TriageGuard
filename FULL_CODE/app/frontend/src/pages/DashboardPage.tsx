@@ -37,7 +37,7 @@ export function DashboardPage() {
   }).length;
   const slaBreaches = queue.filter((q) => q.sla_breached).length;
   const assignedBays = queue.filter((q) => q.assigned_doctor).length;
-  const vm = metrics?.validation_metrics;
+  const vm = metrics?.validation_metrics ?? metrics?.documented_benchmark;
 
   return (
     <main ref={pageRef} className="pb-12">

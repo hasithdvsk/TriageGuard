@@ -1,7 +1,14 @@
-# Datasets and trained model artifacts (keep out of git and submission zip)
+# Datasets, database dumps, secrets, and trained model artifacts (never commit)
 data/
 models/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
 .env
+.env.*
+!.env.example
 .venv/
 venv/
 node_modules/
@@ -18,3 +25,4 @@ __pycache__/
 score_*.json
 baseline_*.csv
 tmp/
+ZE26H04_H1.zip

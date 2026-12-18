@@ -16,6 +16,9 @@ jobs:
           test -d FULL_CODE/src
           test -d FULL_CODE/app
           test -d FULL_CODE/tests
+          test -f FULL_CODE/evaluate.py
+          test -f FULL_CODE/app/schema.sql
+          test -f .env.example
           test -f submission/H1_predictions.csv
       - uses: actions/setup-python@v5
         with:
@@ -36,8 +39,9 @@ jobs:
           node-version: "22"
           cache: "npm"
           cache-dependency-path: FULL_CODE/app/frontend/package-lock.json
-      - name: Install & build React/TypeScript/Vite frontend
+      - name: Install & typecheck + build React/TypeScript/Vite frontend
         working-directory: FULL_CODE/app/frontend
         run: |
           npm ci
+          npx tsc -b --noEmit
           npm run build

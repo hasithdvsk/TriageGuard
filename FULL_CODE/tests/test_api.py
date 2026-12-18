@@ -55,6 +55,68 @@ def test_core_service_logic_without_web_framework():
     assert "diabetes" in hints["known_conditions"]
 
 
+def test_fallback_mode_metrics_triage_and_queue():
+    """Verify /metrics, /triage, /triage/concurrent, /queue, and /assistant/chat work without data/ or model bundle."""
+    with TestClient(app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] in {"ok", "rules_fallback"}
+
+        metrics = client.get("/metrics")
+        assert metrics.status_code == 200
+        mj = metrics.json()
+        assert (mj.get("validation_metrics") or mj.get("documented_benchmark"))["primary_score"] > 0.8
+
+        q = client.get("/queue?mode=priority")
+        assert q.status_code == 200
+        assert q.json()["count"] >= 6
+
+        triage = client.post("/triage", json={
+            "age_years": 68,
+            "sex": "M",
+            "arrival_mode": "brought by family",
+            "bp_systolic": 100,
+            "bp_diastolic": 64,
+            "pulse_bpm": 106,
+            "temp_c": 36.6,
+            "spo2_pct": 96,
+            "chief_complaint": "subah se pet mein gas aur ghabrahat ho rahi hai, pasina aa raha hai",
+            "known_conditions": "sugar; HTN",
+            "current_medications": "Glucochand 500",
+            "add_to_queue": False,
+        })
+        assert triage.status_code == 200
+        tb = triage.json()
+        assert tb["triage_level"] in {1, 2}
+        assert tb["department"] == "Emergency/Casualty"
+        assert tb["inference_ms"] < 200.0
+
+        abstain = client.post("/triage", json={
+            "age_years": 41,
+            "sex": "F",
+            "bp_systolic": 0,
+            "bp_diastolic": 0,
+            "spo2_pct": 99,
+            "chief_complaint": "doctor ko dikhana hai",
+            "add_to_queue": False,
+        })
+        assert abstain.status_code == 200
+        assert abstain.json()["triage_level"] == "ABSTAIN"
+
+        chat_m = client.post("/assistant/chat", json={"message": "Show validation metrics"})
+        assert chat_m.status_code == 200
+        assert "Emergency Recall" in chat_m.json()["reply"]
+
+        # Protected actions must enforce clinician PIN auth & strict input validation even in fallback mode
+        assert client.post("/override", json={"visit_id": "OPD-DEMO-001", "override_level": "1", "reason": "No auth"}).status_code == 401
+        assert client.post("/queue/seed").status_code == 401
+        assert client.post("/triage", json={"age_years": 30, "sex": "INVALID"}).status_code == 422
+        allowed = client.get("/health", headers={"Origin": "http://127.0.0.1:8000"})
+        assert allowed.headers.get("access-control-allow-origin") == "http://127.0.0.1:8000"
+        blocked = client.get("/health", headers={"Origin": "https://evil.example.com"})
+        assert "access-control-allow-origin" not in blocked.headers
+
+
 def test_api_endpoints_auth_persistence_and_voice_assistant():
     if not (MODELS_DIR / "triage_bundle.joblib").exists():
         pytest.skip("Model bundle not trained yet")

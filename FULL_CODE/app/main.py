@@ -170,16 +170,18 @@ def auth_login(req: LoginRequest) -> dict[str, Any]:
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    loaded = True
+    model_loaded = service.is_model_loaded()
+    engine_ready = True
     err: str | None = None
     try:
         service.get_engine()
     except Exception as exc:
-        loaded = False
+        engine_ready = False
         err = str(exc)
     return {
-        "status": "ok" if loaded else "model_missing",
-        "model_loaded": loaded,
+        "status": "ok" if model_loaded else ("rules_fallback" if engine_ready else "model_missing"),
+        "model_loaded": model_loaded,
+        "engine_mode": "ml_hybrid" if model_loaded else "rules_fallback",
         "error": err,
         "disclaimer": DISCLAIMER,
         "n_departments": len(DEPARTMENTS),

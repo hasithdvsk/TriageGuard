@@ -210,19 +210,20 @@ def _handle_queue_query(service: TriageService, lang: str) -> dict[str, Any]:
 
 
 def _handle_metrics_query(service: TriageService, lang: str) -> dict[str, Any]:
-    try:
-        payload = service.load_metrics_payload()
-        vm = payload["validation_metrics"]
-        sim = payload.get("queue_simulation") or {}
+    payload = service.load_metrics_payload()
+    vm = payload.get("validation_metrics") or payload.get("documented_benchmark")
+    sim = payload.get("queue_simulation") or payload.get("documented_queue_simulation") or {}
+    if vm:
         recall_pct = round(vm["emergency_recall"] * 100, 2)
         wait_cut = sim.get("emergency_wait_reduction_pct", 99.0)
+        prefix = "" if payload.get("validation_metrics") else "Documented "
         reply = (
-            f"Week 4 temporal holdout ({vm['n_scored']} visits): Emergency Recall {recall_pct}% "
+            f"{prefix}Week 4 temporal holdout ({vm['n_scored']} visits): Emergency Recall {recall_pct}% "
             f"({vm['n_true_emergencies'] - vm['n_missed_emergencies']}/{vm['n_true_emergencies']} caught), "
             f"Primary Score {vm['primary_score']:.4f}, Department Accuracy {vm['department_accuracy'] * 100:.1f}%, "
             f"median latency {vm['single_patient_inference_ms']} ms, and emergency wait reduced by {wait_cut}%."
         )
-    except FileNotFoundError:
+    else:
         reply = "Validation metrics have not been generated yet. Run FULL_CODE/src/train.py first."
     return {
         "intent": "metrics",

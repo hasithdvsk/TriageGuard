@@ -1,8 +1,6 @@
 """Integration tests for text normalization, inference speed (<200ms), and submission validation."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from FULL_CODE.src.config import DATA_DIR, MODELS_DIR, SUBMISSION_PATH

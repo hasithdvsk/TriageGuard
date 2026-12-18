@@ -175,34 +175,54 @@ export interface ProviderStatus {
   };
 }
 
-export interface MetricsPayload {
-  validation_metrics: {
-    primary_score: number;
-    emergency_recall: number;
-    n_true_emergencies: number;
-    n_missed_emergencies: number;
-    normalised_safety_score: number;
-    team_cost: number;
-    reference_cost_all_level4: number;
-    department_accuracy: number;
-    red_flag_micro_f1: number;
-    red_flag_precision: number;
-    red_flag_recall: number;
-    exact_level_accuracy_non_abstained: number;
-    n_scored: number;
-    n_abstain: number;
-    n_abstain_on_unassessable: number;
-    n_unassessable_in_truth: number;
-    cost_breakdown: Record<string, number>;
-    confusion_true_by_pred: Record<string, Record<string, number>>;
-    calibration_curve: Array<{
-      bin: string;
-      mean_pred: number;
-      empirical_rate: number;
-      count: number;
-    }>;
-    single_patient_inference_ms: number;
+export interface ValidationMetricsSummary {
+  primary_score: number;
+  emergency_recall: number;
+  n_true_emergencies: number;
+  n_missed_emergencies: number;
+  normalised_safety_score: number;
+  team_cost: number;
+  reference_cost_all_level4: number;
+  department_accuracy: number;
+  red_flag_micro_f1: number;
+  red_flag_precision: number;
+  red_flag_recall: number;
+  exact_level_accuracy_non_abstained: number;
+  n_scored: number;
+  n_abstain?: number;
+  n_abstain_on_unassessable: number;
+  n_unassessable_in_truth: number;
+  cost_breakdown?: Record<string, number>;
+  confusion_true_by_pred?: Record<string, Record<string, number>>;
+  calibration_curve?: Array<{
+    bin: string;
+    mean_pred: number;
+    empirical_rate: number;
+    count: number;
+  }>;
+  single_patient_inference_ms: number;
+}
+
+export interface QueueSimSummary {
+  cohort_label: string;
+  total_visits_simulated: number;
+  opd_days: number;
+  emergency_wait_reduction_pct: number;
+  emergencies: {
+    fcfs: { count: number; mean_min: number; median_min: number; p90_min: number };
+    triage_priority: { count: number; mean_min: number; median_min: number; p90_min: number };
   };
+  non_emergencies?: {
+    fcfs: { count: number; mean_min: number; median_min: number; p90_min: number };
+    triage_priority: { count: number; mean_min: number; median_min: number; p90_min: number };
+  };
+}
+
+export interface MetricsPayload {
+  metrics_source?: "trained_model" | "documented_reference";
+  metrics_notice?: string;
+  validation_metrics: ValidationMetricsSummary | null;
+  documented_benchmark?: ValidationMetricsSummary;
   baseline_train_reference?: {
     primary_score: number;
     emergency_recall: number;
@@ -212,20 +232,8 @@ export interface MetricsPayload {
     department_accuracy: number;
     red_flag_micro_f1: number;
   };
-  queue_simulation?: {
-    cohort_label: string;
-    total_visits_simulated: number;
-    opd_days: number;
-    emergency_wait_reduction_pct: number;
-    emergencies: {
-      fcfs: { count: number; mean_min: number; median_min: number; p90_min: number };
-      triage_priority: { count: number; mean_min: number; median_min: number; p90_min: number };
-    };
-    non_emergencies: {
-      fcfs: { count: number; mean_min: number; median_min: number; p90_min: number };
-      triage_priority: { count: number; mean_min: number; median_min: number; p90_min: number };
-    };
-  };
+  queue_simulation?: QueueSimSummary | null;
+  documented_queue_simulation?: QueueSimSummary;
   disclaimer: string;
 }
 
