@@ -6,7 +6,7 @@ from pathlib import Path
 from FULL_CODE.src.config import MODELS_DIR, SUBMISSION_PATH
 from FULL_CODE.src.predict import TriageEngine
 from FULL_CODE.src.text_norm import normalize_conditions_and_meds, normalize_text
-from FULL_CODE.src.validate_submission import validate_submission
+from FULL_CODE.src.validator import validate_submission
 
 
 def test_devanagari_and_shorthand_norm():

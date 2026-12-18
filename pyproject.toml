@@ -1,0 +1,9 @@
+[project]
+name = "triageguard"
+version = "1.0.0"
+description = "Clinician-assisting hybrid clinical rules + calibrated ML OPD triage system"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["FULL_CODE/tests"]

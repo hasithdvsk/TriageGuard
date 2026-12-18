@@ -1,13 +1,51 @@
-"""Shared configuration, constants, and scoring matrix for TriageAssist."""
+"""Shared configuration, environment loading, constants, and scoring matrix."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data"
-MODELS_DIR = PROJECT_ROOT / "models"
-SUBMISSION_DIR = PROJECT_ROOT / "submission"
-SUBMISSION_PATH = SUBMISSION_DIR / "H1_predictions.csv"
+
+
+def _load_dotenv_if_present(env_path: Path) -> None:
+    """Populate os.environ defaults from a local .env file without external deps."""
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, val)
+
+
+def _resolve_path(env_key: str, default_rel: str) -> Path:
+    raw = os.getenv(env_key, "").strip()
+    if not raw:
+        return PROJECT_ROOT / default_rel
+    p = Path(raw)
+    return p if p.is_absolute() else (PROJECT_ROOT / p).resolve()
+
+
+_load_dotenv_if_present(PROJECT_ROOT / ".env")
+
+DATA_DIR = _resolve_path("TRIAGEGUARD_DATA_DIR", "data")
+MODELS_DIR = _resolve_path("TRIAGEGUARD_MODELS_DIR", "models")
+SUBMISSION_PATH = _resolve_path("TRIAGEGUARD_SUBMISSION_PATH", "submission/H1_predictions.csv")
+SUBMISSION_DIR = SUBMISSION_PATH.parent
+
+HOST = os.getenv("TRIAGEGUARD_HOST", "127.0.0.1").strip() or "127.0.0.1"
+PORT = int(os.getenv("TRIAGEGUARD_PORT", "8000"))
+DEBUG = os.getenv("TRIAGEGUARD_DEBUG", "false").strip().lower() in {"1", "true", "yes"}
+
+_raw_cors = os.getenv(
+    "TRIAGEGUARD_CORS_ORIGINS",
+    "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173",
+)
+CORS_ORIGINS = [origin.strip() for origin in _raw_cors.split(",") if origin.strip()]
 
 DEPARTMENTS = [
     "General Medicine",

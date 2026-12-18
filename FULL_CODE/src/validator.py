@@ -15,8 +15,9 @@ _DEPT_CANON = {d.lower(): d for d in DEPARTMENTS}
 _RF_SET = set(RED_FLAG_CODES)
 
 
-def validate_submission(submission_path: Path, test_intake_path: Path) -> dict:
+def validate_submission(submission_path: Path = SUBMISSION_PATH, test_intake_path: Path | None = None) -> dict:
     """Validate submission CSV against all evaluate.py format & completeness rules."""
+    resolved_test_path = test_intake_path or (DATA_DIR / "intake_test.csv")
     errors: list[str] = []
     if not submission_path.exists():
         raise FileNotFoundError(f"Submission not found: {submission_path}")
@@ -33,7 +34,7 @@ def validate_submission(submission_path: Path, test_intake_path: Path) -> dict:
     if len(dup):
         errors.append(f"{len(dup)} duplicate visit_ids found")
 
-    test_df = pd.read_csv(test_intake_path, dtype=str, keep_default_na=False, encoding="utf-8")
+    test_df = pd.read_csv(resolved_test_path, dtype=str, keep_default_na=False, encoding="utf-8")
     test_ids = set(test_df["visit_id"].str.strip())
     sub_ids = set(sub["visit_id"])
     missing = sorted(test_ids - sub_ids)
@@ -91,6 +92,7 @@ def validate_submission(submission_path: Path, test_intake_path: Path) -> dict:
     return {
         "valid": len(errors) == 0,
         "errors": errors,
+        "rows": int(len(sub)),
         "n_rows": int(len(sub)),
         "n_test_rows": int(len(test_df)),
         "level_counts": sub["triage_level"].value_counts().to_dict(),

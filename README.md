@@ -10,16 +10,19 @@ TriageGuard is a hybrid **deterministic clinical rules + calibrated ML + expecte
 
 ```text
 TriageGuard/
-├── README.md                     # Setup, architecture, metrics, safety, runbook
+├── README.md                     # Setup, architecture, metrics, security, AI & originality declarations
+├── .env.example                  # Sample environment variables (copy to .env locally; never commit .env)
 ├── .gitignore                    # Excludes data/, models/, .env, .venv/, node_modules/, dist/
+├── pyproject.toml                # Project metadata and pytest configuration
 ├── submission/
 │   └── H1_predictions.csv        # Validated 8,872-row test submission (committed)
 └── FULL_CODE/
     ├── evaluate.py               # Official TalentAP H1 scorer
     ├── requirements.txt          # Python dependencies
+    ├── requirements.lock         # Pinned Python dependency versions for reproducible installs
     ├── demo_script.py            # CLI walkthrough of cleaning, rules, ABSTAIN & latency
-    ├── src/
-    │   ├── config.py             # Paths, 13 departments, 30 red-flag codes, cost matrix
+    ├── src/                      # Core logic & Data+AI (testable without web framework)
+    │   ├── config.py             # Env-aware paths/CORS/debug settings, departments, red flags, cost matrix
     │   ├── cleaning.py           # Vital plausibility cleaning (0->NaN, °F->°C, swapped BP, warnings)
     │   ├── text_norm.py          # Multilingual/Hinglish/Devanagari translit, shorthand, negation, lexicons
     │   ├── features.py           # Shock index, age-adjusted HR ratios, missingness & interaction features
@@ -28,12 +31,25 @@ TriageGuard/
     │   ├── predict.py            # Expected-cost argmin decision layer + TriageEngine (<200 ms)
     │   ├── validator.py          # Submission validator mirroring evaluate.py format checks
     │   └── queue_sim.py          # Stretch goal: 2-doctor FCFS vs Priority queue simulation
-    ├── app/
-    │   ├── main.py               # FastAPI server (/triage, /triage/batch, /queue, /override, /metrics)
-    │   ├── frontend/             # React + TypeScript + Vite + Tailwind + GSAP + Lenis UI
+    ├── app/                      # Interface & service orchestration
+    │   ├── main.py               # FastAPI HTTP interface layer (routes, lifespan, restricted CORS)
+    │   ├── schemas.py            # Pydantic request validation (types, bounds, lengths, enums)
+    │   ├── service.py            # Pure triage/queue/override service logic (unit-testable)
+    │   ├── frontend/             # React 19 + TypeScript + Vite + Tailwind + GSAP + Lenis UI (+ package-lock.json)
     │   └── static/               # Legacy vanilla GSAP fallback UI (index.html, styles.css, app.js)
-    └── tests/                    # Unit & FastAPI integration tests (test_triage, test_api, etc.)
+    └── tests/                    # Unit, security/validation & FastAPI integration tests
+        ├── test_api.py           # Service logic, endpoint contracts, input validation & CORS checks
+        ├── test_cleaning.py      # Vital plausibility & cleaning checks
+        ├── test_pipeline.py      # Text normalization, <200 ms latency & submission checks
+        ├── test_rules.py         # Post-ML escalation & never-downgrade invariants
+        └── test_triage.py        # End-to-end clinical rules, cost policy & API integration tests
 ```
+
+### Separation of Responsibilities
+- **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict request validation, SPA serving, and clinician UI.
+- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/src/{cleaning,text_norm,rules,queue_sim,validator}.py`)**: Deterministic vital cleaning, escalation rules, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
+- **Data + AI (`FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Feature engineering, 4-fold OOF stacked linear + gradient-boosted models, isotonic calibration, and expected-cost optimization.
+- **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS, submission-format, and API checks.
 
 ---
 
@@ -47,11 +63,24 @@ Download/extract the H1 pack data files into `data/` at the repository root (ign
 - `data/arrival_log.csv` (30,327 rows)
 - `data/departments.csv`, `data/red_flag_codes.csv`, `data/triage_primer.md`
 
-### 2. Install Dependencies
+### 2. Environment Variables & Dependencies
+Copy `.env.example` to `.env` if you need to override defaults (`.env` is excluded by `.gitignore` and never committed):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TRIAGEGUARD_DATA_DIR` | `./data` | Directory holding `intake_train.csv`, `intake_test.csv`, `arrival_log.csv`, etc. |
+| `TRIAGEGUARD_MODELS_DIR` | `./models` | Directory for trained `triage_bundle.joblib`, metrics JSON, and override log |
+| `TRIAGEGUARD_SUBMISSION_PATH` | `./submission/H1_predictions.csv` | Output path for validated test predictions |
+| `TRIAGEGUARD_HOST` | `127.0.0.1` | FastAPI bind host |
+| `TRIAGEGUARD_PORT` | `8000` | FastAPI bind port |
+| `TRIAGEGUARD_DEBUG` | `false` | Enables/disables FastAPI debug mode (`false` in production) |
+| `TRIAGEGUARD_CORS_ORIGINS` | `http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173` | Comma-separated allowed CORS origins (never wildcard `*`) |
+
+Install locked Python dependencies:
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate  |  Linux/Mac: source .venv/bin/activate
-pip install -r FULL_CODE/requirements.txt
+pip install -r FULL_CODE/requirements.lock
 ```
 
 ### 3. Train, Validate (Temporal Split), & Export Model Bundle
@@ -71,7 +100,10 @@ python -m src.validator
 ### 5. Run the Stretch Simulation, CLI Demo & Tests
 ```bash
 # From repository root (TriageGuard/):
-python -m pytest FULL_CODE/tests -v
+pytest -v
+
+# Frontend TypeScript check & production build:
+cd FULL_CODE/app/frontend && npm ci && npm run build
 
 # From FULL_CODE/:
 cd FULL_CODE
@@ -131,6 +163,26 @@ Open **http://127.0.0.1:8000** in your browser.
 
 ---
 
-## Safety, Escalation Path & Limitations
+## Safety, Security, Escalation Path & Limitations
 - **Safety / Escalation**: Any Level 1–2 rule or detected red flag forces `Emergency/Casualty` routing; uninformative complaints with `≤ 1` usable vital route to `ABSTAIN` ("send to nurse now"); every triage card exposes an audit-logged **Clinician Override** form.
-- **Limitations**: Synthetic dataset generated under simplified hackathon rules; no lab, ECG, or imaging inputs; rare red flags (<10 training examples) have lower recall than high-frequency emergencies; relies on cleaned recorded vitals and text cues when true physiological state is partially masked.
+- **Secrets, Access & Input Validation**: No API keys, credentials, datasets, or model binaries are committed (`.gitignore` excludes `.env`, `data/`, `models/`, `.venv/`, `node_modules/`, `dist/`; `.env.example` provides safe defaults). FastAPI runs with `debug=False` by default, restricts CORS to explicit local origins via `TRIAGEGUARD_CORS_ORIGINS`, validates all intake/override types, ranges, lengths, and enums in `FULL_CODE/app/schemas.py`, and never passes user input or model output to `eval`, `exec`, shell commands, or unsafe deserialization.
+- **Limitations & Known Issues**:
+  - Trained and evaluated solely on the synthetic TalentAP H1 dataset generated under simplified ESI/NEWS2/PALS rules; no lab, ECG, or imaging inputs.
+  - Rare red flags (`< 10` training examples) have lower recall than high-frequency emergencies (`Red-Flag Micro-F1 = 0.4225`).
+  - Queue and override audit state in the local FastAPI demo (`_QUEUE`, `override_log.jsonl`) is single-process demo storage rather than a multi-user hospital EHR database.
+
+---
+
+## AI Usage, Pre-Built Code & Originality Declaration
+
+### AI Usage
+- **In-Application ML Models**: TriageGuard uses local, offline classical ML models trained from scratch on the H1 dataset (`TfidfVectorizer`, `TruncatedSVD`, `LogisticRegression`, `HistGradientBoostingClassifier`, and `IsotonicRegression` via `scikit-learn`) combined with deterministic clinical rules. No external LLM APIs are called at runtime.
+- **AI Coding Assistants**: AI coding assistants (Google Antigravity / Gemini) were used during the hackathon to accelerate scaffolding, GSAP frontend implementation, refactoring, test authoring, and documentation review. All logic, clinical rules, validation results, and tests were inspected and verified by Team `ZE26H04`.
+
+### Pre-Built Code, Starter Pack & Licences
+- **Hackathon Starter Pack**: Synthetic H1 dataset (`data/*.csv`, `data/triage_primer.md`) and official scorer (`FULL_CODE/evaluate.py`) provided by TalentAP Hackathon 2026 (Problem HC-01/H1).
+- **Open-Source Python Libraries**: `numpy` (BSD-3-Clause), `pandas` (BSD-3-Clause), `scikit-learn` (BSD-3-Clause), `scipy` (BSD-3-Clause), `joblib` (BSD-3-Clause), `fastapi` (MIT), `uvicorn` (BSD-3-Clause), `pydantic` (MIT), `pytest` (MIT), `httpx` (BSD-3-Clause).
+- **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` / `typescript` (MIT / Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
+
+### Originality Declaration
+All application code in `FULL_CODE/src/`, `FULL_CODE/app/`, and `FULL_CODE/tests/` was written specifically for **TalentAP Hackathon 2026 (Problem HC-01/H1)** by **Team `ZE26H04`**. No application code was copied from other teams or reused from past projects/hackathons.

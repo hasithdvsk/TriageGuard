@@ -3,10 +3,13 @@ and official submission writer.
 """
 from __future__ import annotations
 
+import os
 import time
 from typing import Any
 
-import joblib
+os.environ.setdefault("LOKY_MAX_CPU_COUNT", str(os.cpu_count() or 1))
+
+import joblib  # noqa: E402
 import numpy as np
 import pandas as pd
 from scipy.sparse import hstack
@@ -119,12 +122,41 @@ class TriageEngine:
         self.cal_emerg_iso = bundle["cal_emerg_iso"]
         self.safety_boost = float(bundle.get("safety_boost", 1.15))
         self.emerg_blend = float(bundle.get("emerg_blend", 0.5))
+        # Pre-stack the 30 one-vs-rest linear red-flag models into a single matrix for fast inference
+        self._rf_active_idx: list[int] = []
+        rf_weights: list[np.ndarray] = []
+        rf_biases: list[float] = []
+        for idx, code in enumerate(RED_FLAG_CODES):
+            clf = self.rf_models.get(code)
+            if clf is not None and hasattr(clf, "coef_"):
+                self._rf_active_idx.append(idx)
+                rf_weights.append(clf.coef_[0])
+                rf_biases.append(float(clf.intercept_[0]))
+        self._rf_w_t = np.vstack(rf_weights).T if rf_weights else None
+        self._rf_b = np.array(rf_biases, dtype=float) if rf_biases else None
 
     @classmethod
     def load(cls, path=None) -> "TriageEngine":
         p = path or (MODELS_DIR / "triage_bundle.joblib")
         bundle = joblib.load(p)
-        return cls(bundle)
+        engine = cls(bundle)
+        # Warm up sklearn / OpenMP buffers once at load time so first single-visit API call is <200ms
+        engine.predict_one({
+            "visit_id": "WARMUP-0",
+            "arrival_ts": "2026-08-23T09:00:00",
+            "age_years": 30,
+            "sex": "M",
+            "arrival_mode": "walk-in",
+            "bp_systolic": 120,
+            "bp_diastolic": 80,
+            "pulse_bpm": 76,
+            "temp_c": 36.8,
+            "spo2_pct": 98,
+            "chief_complaint": "warmup",
+            "known_conditions": "",
+            "current_medications": "",
+        })
+        return engine
 
     def _transform_meta(self, df: pd.DataFrame):
         X_tab, meta_df, text_main, text_char = build_features(df)
@@ -142,10 +174,14 @@ class TriageEngine:
         svd_feats = self.svd.transform(X_text)
 
         rf_probs = np.zeros((len(df), len(RED_FLAG_CODES)), dtype=float)
-        for j, code in enumerate(RED_FLAG_CODES):
-            clf = self.rf_models.get(code)
-            if clf is not None:
-                rf_probs[:, j] = clf.predict_proba(X_lin)[:, 1]
+        if self._rf_w_t is not None and self._rf_b is not None:
+            logits = np.asarray(X_lin @ self._rf_w_t) + self._rf_b
+            rf_probs[:, self._rf_active_idx] = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
+        else:
+            for j, code in enumerate(RED_FLAG_CODES):
+                clf = self.rf_models.get(code)
+                if clf is not None:
+                    rf_probs[:, j] = clf.predict_proba(X_lin)[:, 1]
 
         rf_max = rf_probs.max(axis=1, keepdims=True)
         rf_sum = rf_probs.sum(axis=1, keepdims=True)
