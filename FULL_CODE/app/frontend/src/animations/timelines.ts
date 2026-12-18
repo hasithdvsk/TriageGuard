@@ -79,16 +79,14 @@ function animateHairlines(tl: gsap.core.Timeline, root: HTMLElement, position: g
   );
 }
 
-/** Scene 1: Hero entrance + 4-card glass dock + Brass/Olive/Crimson frame reveal */
+/** Scene 1: Spacious Hero entrance (eyebrow + title + brief description + scroll cue) */
 export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
   const mm = gsap.matchMedia();
+  const eyebrow = root.querySelector<HTMLElement>("[data-hero-eyebrow]");
   const heading = root.querySelector<HTMLElement>("[data-hero-title]");
   const sub = root.querySelector<HTMLElement>("[data-hero-sub]");
-  const cta = root.querySelector<HTMLElement>("[data-hero-cta]");
-  const trust = root.querySelector<HTMLElement>("[data-hero-trust]");
+  const scrollCue = root.querySelector<HTMLElement>("[data-hero-scroll]");
   const beam = root.querySelector<HTMLElement>("[data-hero-beam]");
-  const frames = root.querySelectorAll<HTMLElement>("[data-hero-frame]");
-  const dockCards = root.querySelectorAll<HTMLElement>("[data-hero-dock]");
 
   mm.add(
     {
@@ -97,7 +95,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
     },
     (ctx) => {
       if (ctx.conditions?.reduce) {
-        gsap.from([heading, sub, cta, trust, ...Array.from(frames), ...Array.from(dockCards)].filter(Boolean), {
+        gsap.from([eyebrow, heading, sub, scrollCue].filter(Boolean), {
           opacity: 0,
           duration: ANIM_CONFIG.durToolFade,
         });
@@ -105,20 +103,74 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
       }
       const tl = gsap.timeline();
       if (beam) {
-        tl.from(beam, { opacity: 0, scaleY: 0.75, duration: 0.5, ease: ANIM_CONFIG.easeHero }, 0);
+        tl.from(beam, { opacity: 0, scaleY: 0.75, duration: 0.6, ease: ANIM_CONFIG.easeHero }, 0);
       }
-      animateSplitHeading(tl, heading, 0.04);
+      if (eyebrow) {
+        tl.from(
+          eyebrow,
+          { y: 14, opacity: 0, duration: 0.4, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
+          0.02,
+        );
+      }
+      animateSplitHeading(tl, heading, 0.08);
       if (sub) {
         tl.from(
           sub,
-          { y: 20, opacity: 0, duration: ANIM_CONFIG.durCard, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
-          "-=0.4",
+          { y: 22, opacity: 0, duration: 0.48, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
+          "-=0.25",
         );
       }
+      if (scrollCue) {
+        tl.from(
+          scrollCue,
+          { y: 10, opacity: 0, duration: 0.4, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
+          "-=0.15",
+        );
+        gsap.to(scrollCue, {
+          y: 5,
+          duration: 1.8,
+          yoyo: true,
+          repeat: -1,
+          ease: "sine.inOut",
+        });
+      }
+    },
+  );
+  return mm;
+}
+
+/** Scene 1B: Dedicated Showcase page (CTAs + trust strip + Live Decision Preview + 4-card glass dock) */
+export function buildShowcaseTimeline(root: HTMLElement): gsap.MatchMedia {
+  const mm = gsap.matchMedia();
+  const heading = root.querySelector<HTMLElement>("[data-scene-heading]");
+  const cta = root.querySelector<HTMLElement>("[data-showcase-cta]");
+  const trust = root.querySelector<HTMLElement>("[data-showcase-trust]");
+  const frames = root.querySelectorAll<HTMLElement>("[data-showcase-frame]");
+  const dockCards = root.querySelectorAll<HTMLElement>("[data-showcase-dock]");
+
+  mm.add(
+    {
+      reduce: ANIM_CONFIG.reducedMotionQuery,
+      full: "(prefers-reduced-motion: no-preference)",
+    },
+    (ctx) => {
+      if (ctx.conditions?.reduce) {
+        gsap.from([heading, cta, trust, ...Array.from(frames), ...Array.from(dockCards)].filter(Boolean), {
+          opacity: 0,
+          duration: ANIM_CONFIG.durToolFade,
+          scrollTrigger: { trigger: root, start: "top 80%", once: true },
+        });
+        return;
+      }
+      animateClipReveals(root);
+      const tl = gsap.timeline({
+        scrollTrigger: { trigger: root, start: "top 72%", once: true },
+      });
+      animateSplitHeading(tl, heading);
       if (cta) {
         tl.from(
           cta,
-          { y: 16, opacity: 0, duration: ANIM_CONFIG.durCard, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
+          { y: 18, opacity: 0, duration: ANIM_CONFIG.durCard, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
           "-=0.32",
         );
       }
@@ -126,7 +178,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
         tl.from(
           trust,
           { y: 14, opacity: 0, duration: 0.35, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
-          "-=0.25",
+          "-=0.22",
         );
       }
       if (frames.length) {
@@ -142,7 +194,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
             ease: ANIM_CONFIG.easeHero,
             clearProps: "transform,opacity",
           },
-          0.08,
+          0.1,
         );
         gsap.to(frames, {
           y: -6,
@@ -162,7 +214,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
             ease: ANIM_CONFIG.easeHero,
             clearProps: "transform,opacity",
           },
-          0.22,
+          "-=0.3",
         );
       }
     },

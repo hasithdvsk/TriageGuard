@@ -10,11 +10,13 @@ import {
   buildResponsibilityTimeline,
   buildResultsTimeline,
   buildSafetyRailsTimeline,
+  buildShowcaseTimeline,
   buildSolutionTimeline,
 } from "../animations/timelines";
 import { LandingPreloader } from "../components/LandingPreloader";
 import { SideProgress } from "../components/SideProgress";
 import { SceneHero } from "../components/scenes/SceneHero";
+import { SceneShowcase } from "../components/scenes/SceneShowcase";
 import { SceneProblem } from "../components/scenes/SceneProblem";
 import { SceneSolution } from "../components/scenes/SceneSolution";
 import { SceneHowItWorks } from "../components/scenes/SceneHowItWorks";
@@ -24,6 +26,7 @@ import { SceneResponsibility } from "../components/scenes/SceneResponsibility";
 
 const SCENES = [
   { id: "scene-1", label: "Hero", dark: false },
+  { id: "scene-overview", label: "Preview", dark: false },
   { id: "scene-2", label: "Problem", dark: false },
   { id: "scene-3", label: "Solution", dark: false },
   { id: "scene-4", label: "How it works", dark: false },
@@ -89,9 +92,11 @@ export function LandingPage() {
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            const idx = Number((entry.target as HTMLElement).dataset.scene ?? 0);
-            activeIndexRef.current = idx;
-            setActiveIndex(idx);
+            const idx = sections.indexOf(entry.target as HTMLElement);
+            if (idx >= 0) {
+              activeIndexRef.current = idx;
+              setActiveIndex(idx);
+            }
           }
         });
       },
@@ -108,7 +113,7 @@ export function LandingPage() {
       } else if (e.key === "ArrowUp" || e.key === "PageUp") {
         e.preventDefault();
         jumpToScene(Math.max(0, activeIndexRef.current - 1));
-      } else if (/^[1-7]$/.test(e.key)) {
+      } else if (/^[1-8]$/.test(e.key)) {
         jumpToScene(Number(e.key) - 1);
       }
     };
@@ -131,6 +136,7 @@ export function LandingPage() {
 
       const init = () => {
         if (cancelled) return;
+        const sOverview = root.querySelector<HTMLElement>("#scene-overview");
         const s2 = root.querySelector<HTMLElement>("#scene-2");
         const s3 = root.querySelector<HTMLElement>("#scene-3");
         const s4 = root.querySelector<HTMLElement>("#scene-4");
@@ -138,6 +144,7 @@ export function LandingPage() {
         const s6 = root.querySelector<HTMLElement>("#scene-6");
         const s7 = root.querySelector<HTMLElement>("#scene-7");
 
+        if (sOverview) mms.push(buildShowcaseTimeline(sOverview));
         if (s2) mms.push(buildProblemTimeline(s2));
         if (s3) mms.push(buildSolutionTimeline(s3));
         if (s4) mms.push(buildHowItWorksTimeline(s4));
@@ -192,6 +199,7 @@ export function LandingPage() {
         onSelect={jumpToScene}
       />
       <SceneHero />
+      <SceneShowcase />
       <SceneProblem />
       <SceneSolution />
       <SceneHowItWorks />
