@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+import pytest
 
 from FULL_CODE.app.assistant import detect_language, extract_intake_hints
 from FULL_CODE.app.main import app
 from FULL_CODE.app.providers import generate_grounded_reply, get_provider_status
 from FULL_CODE.app.service import extract_red_flag_evidence, priority_sort_key
-from FULL_CODE.src.config import CLINICIAN_PIN
+from FULL_CODE.src.config import CLINICIAN_PIN, MODELS_DIR
 
 
 def test_core_service_logic_without_web_framework():
@@ -55,6 +56,9 @@ def test_core_service_logic_without_web_framework():
 
 
 def test_api_endpoints_auth_persistence_and_voice_assistant():
+    if not (MODELS_DIR / "triage_bundle.joblib").exists():
+        pytest.skip("Model bundle not trained yet")
+
     with TestClient(app) as client:
         health = client.get("/health")
         assert health.status_code == 200
