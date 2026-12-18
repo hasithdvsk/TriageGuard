@@ -541,12 +541,8 @@ export function ConcurrentIntakeSector() {
                 <div className="flex flex-col gap-2 max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className="font-heading font-bold text-sm px-2.5 py-0.5 rounded-full"
-                      style={{
-                        backgroundColor: d.dispatch_rank === 1 ? "var(--accent)" : "var(--surface)",
-                        color: d.dispatch_rank === 1 ? "var(--accent-ink)" : "var(--ink)",
-                        border: "1px solid var(--line)",
-                      }}
+                      className="font-heading font-bold text-sm"
+                      style={{ color: d.dispatch_rank === 1 ? "var(--accent)" : "var(--ink)" }}
                     >
                       Dispatch #{d.dispatch_rank}
                     </span>
@@ -576,14 +572,10 @@ export function ConcurrentIntakeSector() {
                   </div>
                 </div>
 
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                <div className="flex flex-col items-end gap-1 shrink-0">
                   <span
-                    className="tg-badge font-semibold"
-                    style={{
-                      backgroundColor: d.queued_overflow ? "rgba(163, 28, 27, 0.2)" : "var(--forest)",
-                      color: d.queued_overflow ? "#F3F4F0" : "var(--brass)",
-                      border: `1px solid ${d.queued_overflow ? "var(--crimson)" : "var(--olive)"}`,
-                    }}
+                    className="text-xs font-semibold"
+                    style={{ color: d.queued_overflow ? "#F46B68" : "var(--accent)" }}
                   >
                     {d.assigned_bay}
                   </span>

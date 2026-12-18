@@ -135,7 +135,7 @@ export function DashboardPage() {
 
         {/* Open Two-Column Split: Priority Queue Ledger + Bay Status */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          <section data-dash-card className="lg:col-span-8 flex flex-col gap-4 lg:border-r lg:pr-8" style={{ borderColor: "var(--line)" }}>
+          <section data-dash-card className="lg:col-span-9 flex flex-col gap-4 lg:border-r lg:pr-8" style={{ borderColor: "var(--line)" }}>
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="type-24 font-heading" style={{ color: "var(--ink)" }}>
                 Priority Queue
@@ -154,27 +154,27 @@ export function DashboardPage() {
                 <table className="w-full border-collapse text-xs text-left">
                   <thead>
                     <tr style={{ color: "var(--muted)" }}>
-                      <th className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>Token</th>
-                      <th className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>Acuity</th>
-                      <th className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>Patient</th>
+                      <th className="border-b py-2.5 pr-3 font-medium whitespace-nowrap" style={{ borderColor: "var(--line)" }}>Token</th>
+                      <th className="border-b py-2.5 pr-3 font-medium whitespace-nowrap" style={{ borderColor: "var(--line)" }}>Acuity</th>
+                      <th className="border-b py-2.5 pr-3 font-medium whitespace-nowrap" style={{ borderColor: "var(--line)" }}>Patient</th>
                       <th className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>Complaint</th>
-                      <th className="border-b py-2.5 pr-3 font-medium" style={{ borderColor: "var(--line)" }}>Department</th>
-                      <th className="border-b py-2.5 font-medium" style={{ borderColor: "var(--line)" }}>Bay</th>
+                      <th className="border-b py-2.5 pr-3 font-medium whitespace-nowrap" style={{ borderColor: "var(--line)" }}>Department</th>
+                      <th className="border-b py-2.5 font-medium whitespace-nowrap" style={{ borderColor: "var(--line)" }}>Bay</th>
                     </tr>
                   </thead>
                   <tbody>
                     {queue.slice(0, 7).map((item) => (
                       <tr key={item.visit_id}>
-                        <td className="border-b py-3 pr-3 font-mono" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
+                        <td className="border-b py-3 pr-3 font-mono whitespace-nowrap" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
                           #{item.token_no}
                         </td>
-                        <td className="border-b py-3 pr-3" style={{ borderColor: "var(--line)" }}>
+                        <td className="border-b py-3 pr-3 whitespace-nowrap" style={{ borderColor: "var(--line)" }}>
                           <LevelBadge level={item.triage_level} size="sm" />
                         </td>
                         <td className="border-b py-3 pr-3 whitespace-nowrap" style={{ borderColor: "var(--line)", color: "var(--ink)" }}>
                           {item.age_years}y {item.sex}
                         </td>
-                        <td className="border-b py-3 pr-3 max-w-xs truncate" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
+                        <td className="border-b py-3 pr-3 max-w-[180px] truncate" style={{ borderColor: "var(--line)", color: "var(--muted)" }}>
                           {item.chief_complaint || "(blank)"}
                         </td>
                         <td className="border-b py-3 pr-3 whitespace-nowrap" style={{ borderColor: "var(--line)", color: "var(--ink)" }}>
@@ -191,7 +191,7 @@ export function DashboardPage() {
             )}
           </section>
 
-          <aside data-dash-card className="lg:col-span-4 flex flex-col gap-6">
+          <aside data-dash-card className="lg:col-span-3 flex flex-col gap-6">
             <div className="flex flex-col gap-3">
               <h2 className="type-18 font-heading font-semibold" style={{ color: "var(--ink)" }}>
                 Doctor Bay Occupancy

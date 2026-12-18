@@ -151,12 +151,8 @@ export function QueuePage() {
                   OPD Waiting Queue
                 </h1>
                 <span
-                  className="tg-badge"
-                  style={{
-                    backgroundColor: "var(--surface)",
-                    border: "1px solid var(--line)",
-                    color: liveConnected ? "var(--l4)" : "var(--muted)",
-                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium"
+                  style={{ color: liveConnected ? "#A5B881" : "var(--muted)" }}
                 >
                   <Activity size={12} aria-hidden="true" />
                   <span>{liveConnected ? "Live SSE Sync" : "SQLite Queue"}</span>
