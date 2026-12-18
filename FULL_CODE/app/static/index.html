@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TriageGuard — Chandrapuri District Hospital OPD Triage</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Ambient Awwwards Cursor Glow & Architectural Grid -->
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
+
+  <!-- Top Safety Disclaimer & Live Telemetry Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">
+          <span class="pulse-ring"></span>
+          <span class="pulse-dot"></span>
+        </div>
+        <div>
+          <div class="brand-title">TRIAGE<span class="accent">GUARD</span> <span class="brand-tag">OPD ASSIST v1.0</span></div>
+          <div class="brand-sub">Chandrapuri District Hospital · 2 Doctors · ~800 Walk-ins/Day</div>
+        </div>
+      </div>
+
+      <nav class="nav-pills" role="tablist" aria-label="Primary Views">
+        <div class="nav-indicator" id="navIndicator"></div>
+        <button class="nav-btn active" data-tab="desk" role="tab" aria-selected="true">Triage Desk</button>
+        <button class="nav-btn" data-tab="queue" role="tab" aria-selected="false">
+          Live Queue <span class="nav-badge" id="queueCountBadge">0</span>
+        </button>
+        <button class="nav-btn" data-tab="metrics" role="tab" aria-selected="false">Safety &amp; Metrics</button>
+      </nav>
+
+      <div class="status-cluster">
+        <div class="status-pill" id="healthPill">
+          <span class="status-dot"></span>
+          <span id="healthText">Initializing Engine…</span>
+        </div>
+        <div class="latency-pill" id="latencyPill">&lt; 200 ms SLA</div>
+      </div>
+    </div>
+
+    <div class="safety-ribbon">
+      <span class="ribbon-icon">⚕</span>
+      <strong>CLINICIAN-ASSISTING ONLY:</strong>
+      Synthetic data &amp; simplified ESI/NEWS2/PALS hackathon rubric — <u>NOT for clinical use</u>. Nurse always retains final override authority.
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Hero Telemetry Strip -->
+    <section class="hero-strip">
+      <div class="hero-copy">
+        <div class="eyebrow">HYBRID CLINICAL AI · DETERMINISTIC RULES + CALIBRATED COST-MINIMIZATION</div>
+        <h1 class="hero-title">
+          <span class="line-wrap"><span class="line-inner">Zero-Miss Emergency Triage</span></span>
+          <span class="line-wrap"><span class="line-inner">Built for <span class="gradient-text">60-Second OPD Reality</span></span></span>
+        </h1>
+      </div>
+      <div class="hero-kpis">
+        <div class="kpi-tile">
+          <span class="kpi-label">Val Emergency Recall</span>
+          <span class="kpi-val" id="heroRecall">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Safety Score</span>
+          <span class="kpi-val" id="heroSafety">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Wait-Time Saved (Emerg)</span>
+          <span class="kpi-val" id="heroWaitSaved">--</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Model Latency</span>
+          <span class="kpi-val" id="heroLatency">--</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: TRIAGE DESK -->
+    <section class="tab-panel active" id="tab-desk">
+      <!-- Quick Presets -->
+      <div class="presets-bar">
+        <span class="presets-label">CLINICAL TEST PRESETS:</span>
+        <div class="presets-list" id="presetsList"></div>
+      </div>
+
+      <div class="desk-grid">
+        <!-- Left Column: Intake Form -->
+        <div class="panel intake-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Patient Intake Form</h2>
+              <p>Messy vitals (BP=0, °F, swapped) &amp; Hinglish/Indic complaints handled automatically</p>
+            </div>
+            <button type="button" class="btn-ghost" id="clearFormBtn">Reset</button>
+          </div>
+
+          <form id="triageForm" class="intake-form">
+            <div class="form-row three-col">
+              <label class="field">
+                <span>Age (Years)</span>
+                <input type="number" id="fAgeYears" min="0" max="120" value="45" required />
+              </label>
+              <label class="field">
+                <span>Age Months (&lt;2y)</span>
+                <input type="number" id="fAgeMonths" min="0" max="23" placeholder="blank if ≥2y" />
+              </label>
+              <label class="field">
+                <span>Sex</span>
+                <select id="fSex">
+                  <option value="M">Male (M)</option>
+                  <option value="F">Female (F)</option>
+                  <option value="Other">Other</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Pregnant (F 15–49)</span>
+                <select id="fPregnant">
+                  <option value="">N/A / Blank</option>
+                  <option value="N">No (N)</option>
+                  <option value="Y">Yes (Y)</option>
+                  <option value="unknown">Unknown</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Arrival Mode</span>
+                <select id="fArrivalMode">
+                  <option value="walk-in">Walk-in</option>
+                  <option value="brought by family">Brought by family</option>
+                  <option value="ambulance-referred">Ambulance-referred</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="vitals-box">
+              <div class="vitals-title">Recorded Vitals <span class="hint">(Leave blank if unmeasured)</span></div>
+              <div class="form-row five-col">
+                <label class="field">
+                  <span>Sys BP</span>
+                  <input type="number" step="any" id="fSbp" placeholder="120" />
+                </label>
+                <label class="field">
+                  <span>Dia BP</span>
+                  <input type="number" step="any" id="fDbp" placeholder="80" />
+                </label>
+                <label class="field">
+                  <span>Pulse /min</span>
+                  <input type="number" step="any" id="fHr" placeholder="82" />
+                </label>
+                <label class="field">
+                  <span>Temp °C/°F</span>
+                  <input type="number" step="any" id="fTemp" placeholder="37.0" />
+                </label>
+                <label class="field">
+                  <span>SpO2 %</span>
+                  <input type="number" step="any" id="fSpo2" placeholder="98" />
+                </label>
+              </div>
+            </div>
+
+            <label class="field">
+              <span>Chief Complaint (English, Hinglish, Devanagari, or Indic Latin)</span>
+              <textarea id="fComplaint" rows="3" placeholder="e.g. subah se pet mein gas aur ghabrahat ho rahi hai, pasina aa raha hai"></textarea>
+            </label>
+
+            <div class="form-row two-col">
+              <label class="field">
+                <span>Known Conditions</span>
+                <input type="text" id="fConditions" placeholder="e.g. sugar; HTN; COPD" />
+              </label>
+              <label class="field">
+                <span>Current Medications</span>
+                <input type="text" id="fMeds" placeholder="e.g. Glucochand 500; Amlochand 5" />
+              </label>
+            </div>
+
+            <div class="form-actions">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="fEnqueue" checked />
+                <span>Add assessed patient to live OPD waiting queue</span>
+              </label>
+              <button type="submit" class="btn-primary magnetic" id="submitTriageBtn">
+                <span class="btn-glow"></span>
+                <span>Assess Patient Urgency</span>
+                <span class="btn-arrow">→</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Right Column: Triage Output & Clinical Decision Support -->
+        <div class="panel decision-panel" id="decisionPanel">
+          <div class="empty-decision" id="emptyDecision">
+            <div class="empty-orbit">
+              <div class="orbit-ring"></div>
+              <div class="orbit-core">⚕</div>
+            </div>
+            <h3>Ready for Instant Triage</h3>
+            <p>Select a clinical preset above or enter a patient's intake form to inspect cleaned vitals, red-flag evidence, hard-coded escalation rules, and calibrated cost-optimal priority.</p>
+          </div>
+
+          <div class="decision-content hidden" id="decisionContent">
+            <!-- Prominent ABSTAIN Banner (shown when ABSTAIN) -->
+            <div class="abstain-banner hidden" id="abstainBanner">
+              <div class="abstain-icon">⚠</div>
+              <div>
+                <strong>ABSTAIN — CANNOT SAFELY ASSESS FROM FORM</strong>
+                <p>Insufficient clinical text and usable vitals (Primer Section 7). Route immediately to Duty Triage Nurse for direct visual &amp; vital assessment.</p>
+              </div>
+            </div>
+
+            <!-- Hero Level + Confidence + Dept -->
+            <div class="result-hero" id="resultHero">
+              <div class="level-badge-wrap">
+                <div class="level-pill" id="resLevelPill">LEVEL 2</div>
+                <div class="level-sub" id="resLevelTitle">EMERGENT · TARGET ≤ 10–15 MIN</div>
+                <div class="dept-row">
+                  <span class="dept-label">Recommended Dept:</span>
+                  <span class="dept-chip" id="resDept">Emergency/Casualty</span>
+                </div>
+                <div class="meta-micro" id="resMetaMicro"></div>
+              </div>
+
+              <div class="confidence-gauge">
+                <svg viewBox="0 0 110 110" class="gauge-svg">
+                  <circle cx="55" cy="55" r="44" class="gauge-track"></circle>
+                  <circle cx="55" cy="55" r="44" class="gauge-fill" id="gaugeFill"></circle>
+                </svg>
+                <div class="gauge-text">
+                  <span class="gauge-num" id="resConfNum">0%</span>
+                  <span class="gauge-lbl">Confidence</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Data Quality Warnings -->
+            <div class="subcard hidden" id="warningsCard">
+              <div class="subcard-title warn-title">⚡ Data Cleaning &amp; Quality Warnings</div>
+              <div class="chip-wrap" id="warningsList"></div>
+            </div>
+
+            <!-- Cleaned Vitals Strip -->
+            <div class="cleaned-vitals-strip" id="cleanedVitalsStrip"></div>
+
+            <!-- Hard-Coded Escalation Rules Fired -->
+            <div class="subcard" id="rulesCard">
+              <div class="subcard-head">
+                <div class="subcard-title rule-title">🛡 Mandatory Hard-Coded Escalation Rules (Primer §8)</div>
+                <span class="escalated-stamp hidden" id="escalatedStamp">ESCALATED BY RULE</span>
+              </div>
+              <div id="rulesList" class="rules-list"></div>
+            </div>
+
+            <!-- Detected Red Flags with Evidence -->
+            <div class="subcard" id="redFlagsCard">
+              <div class="subcard-title rf-title">🚩 Detected Red-Flag Signals &amp; Evidence</div>
+              <div id="redFlagsList" class="rf-list"></div>
+            </div>
+
+            <!-- Calibrated Probability Distribution -->
+            <div class="subcard">
+              <div class="subcard-title">📊 Calibrated Posterior Probabilities &amp; Cost Decision</div>
+              <div id="probBars" class="prob-bars"></div>
+            </div>
+
+            <!-- Clinician Override (Human-in-the-loop) -->
+            <div class="subcard override-card">
+              <div class="subcard-head">
+                <div class="subcard-title">👩‍⚕️ Nurse / Doctor Override (Human-in-the-Loop)</div>
+                <button type="button" class="btn-ghost btn-sm" id="toggleOverrideBtn">Override Decision</button>
+              </div>
+              <form id="overrideForm" class="override-form hidden">
+                <div class="form-row three-col">
+                  <label class="field">
+                    <span>New Level</span>
+                    <select id="ovLevel">
+                      <option value="1">1 — Resuscitation</option>
+                      <option value="2">2 — Emergent</option>
+                      <option value="3">3 — Urgent</option>
+                      <option value="4">4 — Less Urgent</option>
+                      <option value="5">5 — Non-Urgent</option>
+                      <option value="ABSTAIN">ABSTAIN</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>New Department</span>
+                    <select id="ovDept"></select>
+                  </label>
+                  <label class="field">
+                    <span>Clinician Name</span>
+                    <input type="text" id="ovClinician" value="Duty Triage Nurse" required />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Clinical Override Reason (Logged for Audit)</span>
+                  <input type="text" id="ovReason" placeholder="e.g. Patient visibly diaphoretic, escalating to Level 1" required minlength="3" />
+                </label>
+                <div class="override-actions">
+                  <button type="submit" class="btn-warn">Confirm &amp; Log Override</button>
+                  <span class="override-msg" id="overrideMsg"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE QUEUE -->
+    <section class="tab-panel" id="tab-queue">
+      <div class="panel queue-panel">
+        <div class="queue-toolbar">
+          <div>
+            <h2>OPD Waiting Queue — Urgency Priority vs FCFS</h2>
+            <p>Emergencies (Level 1–2) &amp; ABSTAIN nurse-reviews automatically leapfrog routine visits.</p>
+          </div>
+          <div class="queue-controls">
+            <div class="segmented" role="group" aria-label="Queue Ordering Mode">
+              <button type="button" class="seg-btn active" data-qmode="priority">TriageAssist Priority</button>
+              <button type="button" class="seg-btn" data-qmode="fcfs">Traditional FCFS</button>
+            </div>
+            <button type="button" class="btn-ghost" id="reseedQueueBtn">Re-seed Demo Queue</button>
+          </div>
+        </div>
+
+        <div class="queue-table-wrap">
+          <table class="queue-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Token</th>
+                <th>Patient / Complaint</th>
+                <th>Triage Level</th>
+                <th>Department</th>
+                <th>Red Flags &amp; Rules</th>
+                <th>Queue Delta</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="queueTbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Logged Overrides Audit Feed -->
+        <div class="audit-section">
+          <h3>Recent Clinician Overrides (Audit Trail)</h3>
+          <div id="overridesFeed" class="audit-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SAFETY & METRICS -->
+    <section class="tab-panel" id="tab-metrics">
+      <div class="metrics-grid">
+        <div class="panel metric-card span-2">
+          <div class="panel-header">
+            <div>
+              <h2>Temporal Holdout Evaluation (Week 4: 2026-08-23 → 08-29)</h2>
+              <p>Scored strictly with official <code>evaluate.py</code> — trained only on first ~3 weeks, zero leakage.</p>
+            </div>
+            <span class="badge-good">TARGET RECALL ≥ 0.97</span>
+          </div>
+          <div class="score-cards" id="scoreCardsGrid"></div>
+        </div>
+
+        <div class="panel metric-card">
+          <h3>Cost Comparison vs Baselines</h3>
+          <p class="subp">Missed emergency costs 20× vs over-triage 1× (capped at 4)</p>
+          <div id="costCompareBars" class="cost-compare"></div>
+        </div>
+
+        <div class="panel metric-card">
+          <h3>Calibrated Emergency Reliability Plot</h3>
+          <p class="subp">Isotonic-calibrated P(Emergency) vs observed true emergency rate</p>
+          <div id="calibrationPlotWrap" class="cal-plot-wrap"></div>
+        </div>
+
+        <div class="panel metric-card">
+          <h3>Confusion Matrix (True Level × Predicted)</h3>
+          <p class="subp">Includes ABSTAIN column on temporal validation set</p>
+          <div id="confusionMatrixWrap" class="cm-wrap"></div>
+        </div>
+
+        <div class="panel metric-card">
+          <h3>Stretch Goal: 2-Doctor OPD Wait-Time Simulation</h3>
+          <p class="subp">Re-simulated across <code>arrival_log.csv</code> (30,327 visits) using <code>consult_minutes</code></p>
+          <div id="stretchSimWrap" class="stretch-wrap"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
