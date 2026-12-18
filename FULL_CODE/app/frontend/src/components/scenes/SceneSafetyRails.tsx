@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, ShieldAlert } from "lucide-react";
 import { LevelBadge } from "../LevelBadge";
 
 const RULES = [
@@ -24,6 +25,8 @@ const RULES = [
 ];
 
 export function SceneSafetyRails() {
+  const [activeRuleIdx, setActiveRuleIdx] = useState(0);
+
   return (
     <section
       id="scene-5"
@@ -33,45 +36,95 @@ export function SceneSafetyRails() {
       <div className="tg-container">
         <div className="tg-grid gap-y-10 items-start">
           <div className="col-span-12 lg:col-span-6 flex flex-col gap-6">
-            <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
-              05 · Clinical Guardrails &amp; API
-            </span>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
+                05 · Clinical Guardrails &amp; API
+              </span>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5 text-[11px] font-mono">
+                  {RULES.map((r, idx) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setActiveRuleIdx(idx)}
+                      className="bg-transparent border-0 p-0.5 cursor-pointer transition-colors"
+                      style={{ color: idx === activeRuleIdx ? "var(--accent)" : "var(--muted)" }}
+                      aria-label={`Highlight rule ${idx + 1}`}
+                    >
+                      {String(idx + 1).padStart(2, "0")}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveRuleIdx((prev) => (prev - 1 + RULES.length) % RULES.length)}
+                    aria-label="Previous safety rule"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border bg-transparent cursor-pointer transition-transform hover:scale-105"
+                    style={{ borderColor: "var(--line)", color: "var(--dark-ink)" }}
+                  >
+                    <ArrowLeft size={12} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveRuleIdx((prev) => (prev + 1) % RULES.length)}
+                    aria-label="Next safety rule"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border bg-transparent cursor-pointer transition-transform hover:scale-105"
+                    style={{ borderColor: "var(--line)", color: "var(--dark-ink)" }}
+                  >
+                    <ArrowRight size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--dark-ink)" }}>
               Post-ML safety rails always escalate, never downgrade.
             </h2>
 
-            <div className="flex flex-col divide-y pt-2" style={{ borderColor: "var(--line)" }}>
-              {RULES.map((rule) => (
-                <article
-                  key={rule.id}
-                  data-rail-card
-                  className="border-b py-4 flex flex-col gap-1.5"
-                  style={{ borderColor: "var(--line)" }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-mono" style={{ color: "var(--accent)" }}>
-                      <ShieldAlert size={14} aria-hidden="true" />
-                      <span>{rule.id}</span>
+            <div className="flex flex-col pt-2">
+              {RULES.map((rule, idx) => {
+                const isActive = idx === activeRuleIdx;
+                return (
+                  <article
+                    key={rule.id}
+                    data-rail-card
+                    onClick={() => setActiveRuleIdx(idx)}
+                    className="py-4 px-3 -mx-3 rounded-xl flex flex-col gap-1.5 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: isActive ? "rgba(217, 165, 58, 0.08)" : "transparent",
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-mono" style={{ color: "var(--accent)" }}>
+                        <ShieldAlert size={14} aria-hidden="true" />
+                        <span>{rule.id}</span>
+                      </div>
+                      <LevelBadge level={rule.level} size="sm" />
                     </div>
-                    <LevelBadge level={rule.level} size="sm" />
-                  </div>
-                  <h3 className="type-18 font-heading font-semibold" style={{ color: "var(--dark-ink)" }}>
-                    {rule.threshold}
-                  </h3>
-                  <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
-                    {rule.detail}
-                  </p>
-                </article>
-              ))}
+                    <h3 className="type-18 font-heading font-semibold" style={{ color: "var(--dark-ink)" }}>
+                      {rule.threshold}
+                    </h3>
+                    <p className="text-xs m-0" style={{ color: "var(--muted)" }}>
+                      {rule.detail}
+                    </p>
+                    <div
+                      data-hairline
+                      className="h-px w-full mt-2 origin-left"
+                      style={{ backgroundColor: isActive ? "var(--accent)" : "var(--line)" }}
+                    />
+                  </article>
+                );
+              })}
             </div>
 
             <Link
               to="/rules"
-              className="inline-flex items-center gap-2 text-xs font-semibold no-underline"
+              className="inline-flex items-center gap-2 text-xs font-semibold no-underline group"
               style={{ color: "var(--accent)" }}
             >
               <span>Inspect all 8 escalation rules &amp; clinician override log</span>
-              <ArrowRight size={14} aria-hidden="true" />
+              <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" aria-hidden="true" />
             </Link>
           </div>
 
@@ -79,6 +132,7 @@ export function SceneSafetyRails() {
           <div className="col-span-12 lg:col-span-6">
             <div
               data-rail-card
+              data-clip-reveal
               className="tg-brass-frame rounded-2xl p-6 font-mono text-xs leading-relaxed"
               style={{ backgroundColor: "rgba(5, 5, 6, 0.9)" }}
             >

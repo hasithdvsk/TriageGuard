@@ -1,6 +1,30 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Activity, ShieldAlert, Sparkles, Stethoscope, UserCheck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Activity, ShieldAlert, Sparkles, Stethoscope, UserCheck } from "lucide-react";
+import { animateRevealElement } from "../../animations/timelines";
+
+const HERO_DOCK_CARDS = [
+  {
+    to: "/triage",
+    title: "Patient Intake",
+    body: "Assess vitals and multilingual complaints in under 200 ms with rule guardrails.",
+  },
+  {
+    to: "/queue",
+    title: "Priority OPD Queue",
+    body: "Live acuity ordering across 13 departments with SLA timers and nurse overrides.",
+  },
+  {
+    to: "/simultaneous",
+    title: "Simultaneous Rush",
+    body: "Deterministic bay dispatch when multiple emergency arrivals hit at once.",
+  },
+  {
+    to: "/metrics",
+    title: "Safety & Metrics",
+    body: "5,533 Week 4 holdout validation, calibration plot, and wait-cut simulation.",
+  },
+];
 
 interface HeroCase {
   id: string;
@@ -60,13 +84,19 @@ const HERO_CASES: HeroCase[] = [
 
 export function SceneHero() {
   const [activeId, setActiveId] = useState(HERO_CASES[0].id);
+  const previewBodyRef = useRef<HTMLDivElement>(null);
   const current = HERO_CASES.find((c) => c.id === activeId) ?? HERO_CASES[0];
+
+  const handleSelectCase = (id: string) => {
+    setActiveId(id);
+    animateRevealElement(previewBodyRef.current);
+  };
 
   return (
     <section
       id="scene-1"
       data-scene="0"
-      className="relative min-h-[calc(100vh-4rem)] flex items-center py-14 lg:py-20 overflow-hidden"
+      className="relative min-h-[calc(100vh-4rem)] flex items-center py-12 lg:py-16 overflow-hidden"
     >
       {/* Dramatic Crimson + Brass ambient beam */}
       <div
@@ -130,6 +160,7 @@ export function SceneHero() {
 
             {/* Crisp Monograph Trust Strip */}
             <div
+              data-hero-trust
               className="w-full pt-6 mt-2 border-t grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs"
               style={{ borderColor: "var(--line)" }}
             >
@@ -185,7 +216,7 @@ export function SceneHero() {
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        onClick={() => setActiveId(item.id)}
+                        onClick={() => handleSelectCase(item.id)}
                         className="rounded-lg border px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
                         style={{
                           backgroundColor: active ? "var(--accent)" : "var(--surface)",
@@ -199,58 +230,91 @@ export function SceneHero() {
                   })}
                 </div>
 
-                {/* Simulated Intake Stream */}
-                <div className="space-y-3 border-b pb-4" style={{ borderColor: "var(--line)" }}>
-                  <div className="text-xs font-mono" style={{ color: "var(--muted)" }}>
-                    {current.patient}
+                <div ref={previewBodyRef} className="flex flex-col gap-5">
+                  {/* Simulated Intake Stream */}
+                  <div className="space-y-3 border-b pb-4" style={{ borderColor: "var(--line)" }}>
+                    <div className="text-xs font-mono" style={{ color: "var(--muted)" }}>
+                      {current.patient}
+                    </div>
+                    <div className="text-sm font-medium" style={{ color: "var(--ink)" }}>
+                      {current.complaint ?? "—"}
+                    </div>
                   </div>
-                  <div className="text-sm font-medium" style={{ color: "var(--ink)" }}>
-                    {current.complaint ?? "—"}
-                  </div>
-                </div>
 
-                {/* 3-Layer Resolution Trace */}
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-start gap-2.5">
-                    <Activity size={14} className="shrink-0 mt-0.5" style={{ color: "var(--olive)" }} aria-hidden="true" />
-                    <div>
-                      <span className="font-semibold" style={{ color: "var(--ink)" }}>Vitals Clean: </span>
-                      <span style={{ color: "var(--muted)" }}>{current.cleaned}</span>
+                  {/* 3-Layer Resolution Trace */}
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-start gap-2.5">
+                      <Activity size={14} className="shrink-0 mt-0.5" style={{ color: "var(--olive)" }} aria-hidden="true" />
+                      <div>
+                        <span className="font-semibold" style={{ color: "var(--ink)" }}>Vitals Clean: </span>
+                        <span style={{ color: "var(--muted)" }}>{current.cleaned}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <Sparkles size={14} className="shrink-0 mt-0.5" style={{ color: "var(--brass)" }} aria-hidden="true" />
+                      <div>
+                        <span className="font-semibold" style={{ color: "var(--ink)" }}>ML Signal: </span>
+                        <span style={{ color: "var(--muted)" }}>{current.signal}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert size={14} className="shrink-0 mt-0.5" style={{ color: "var(--crimson)" }} aria-hidden="true" />
+                      <div>
+                        <span className="font-semibold" style={{ color: "var(--ink)" }}>Safety Rail: </span>
+                        <span className="font-mono" style={{ color: "var(--accent)" }}>{current.rule}</span>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-start gap-2.5">
-                    <Sparkles size={14} className="shrink-0 mt-0.5" style={{ color: "var(--brass)" }} aria-hidden="true" />
-                    <div>
-                      <span className="font-semibold" style={{ color: "var(--ink)" }}>ML Signal: </span>
-                      <span style={{ color: "var(--muted)" }}>{current.signal}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <ShieldAlert size={14} className="shrink-0 mt-0.5" style={{ color: "var(--crimson)" }} aria-hidden="true" />
-                    <div>
-                      <span className="font-semibold" style={{ color: "var(--ink)" }}>Safety Rail: </span>
-                      <span className="font-mono" style={{ color: "var(--accent)" }}>{current.rule}</span>
-                    </div>
-                  </div>
-                </div>
 
-                {/* Verdict Strip */}
-                <div
-                  className="pt-4 border-t flex flex-wrap items-center justify-between gap-2"
-                  style={{ borderColor: "var(--line)" }}
-                >
-                  <div className="flex items-center gap-2">
-                    <UserCheck size={15} style={{ color: current.verdictColor }} aria-hidden="true" />
-                    <span className="font-heading font-bold text-sm" style={{ color: current.verdictColor }}>
-                      {current.verdict}
+                  {/* Verdict Strip */}
+                  <div
+                    className="pt-4 border-t flex flex-wrap items-center justify-between gap-2"
+                    style={{ borderColor: "var(--line)" }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <UserCheck size={15} style={{ color: current.verdictColor }} aria-hidden="true" />
+                      <span className="font-heading font-bold text-sm" style={{ color: current.verdictColor }}>
+                        {current.verdict}
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono" style={{ color: "var(--ink)" }}>
+                      {current.dept}
                     </span>
                   </div>
-                  <span className="text-xs font-mono" style={{ color: "var(--ink)" }}>
-                    {current.dept}
-                  </span>
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Bottom 4-Card Translucent Quick-Action Strip */}
+          <div className="col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+            {HERO_DOCK_CARDS.map((card) => (
+              <Link
+                key={card.to}
+                to={card.to}
+                data-hero-dock
+                className="tg-glass-dock-card rounded-2xl p-5 flex flex-col justify-between gap-4 no-underline group"
+              >
+                <div className="space-y-1.5">
+                  <h2 className="text-base font-heading font-semibold" style={{ color: "var(--ink)" }}>
+                    {card.title}
+                  </h2>
+                  <p className="text-xs leading-relaxed m-0" style={{ color: "var(--muted)" }}>
+                    {card.body}
+                  </p>
+                </div>
+                <span
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                  style={{
+                    borderColor: "rgba(217, 165, 58, 0.35)",
+                    backgroundColor: "rgba(217, 165, 58, 0.1)",
+                    color: "var(--accent)",
+                  }}
+                >
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </span>
+              </Link>
+            ))}
           </div>
         </div>
       </div>

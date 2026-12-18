@@ -69,23 +69,31 @@ export function SceneResponsibility() {
             <div className="text-xs font-mono uppercase tracking-widest mb-4" style={{ color: "var(--accent)" }}>
               Clinical Application Directory
             </div>
-            <div className="flex flex-col divide-y" style={{ borderColor: "var(--line)" }}>
+            <div className="flex flex-col">
               {APP_DESTINATIONS.map((dest) => (
                 <Link
                   key={dest.to}
                   to={dest.to}
-                  className="border-b py-3 flex items-center justify-between gap-3 no-underline group"
-                  style={{ borderColor: "var(--line)" }}
+                  data-resp-row
+                  className="py-3 flex flex-col gap-2 no-underline group"
                 >
-                  <div>
-                    <div className="text-sm font-medium group-hover:underline" style={{ color: "var(--dark-ink)" }}>
-                      {dest.label}
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-medium group-hover:underline" style={{ color: "var(--dark-ink)" }}>
+                        {dest.label}
+                      </div>
+                      <div className="text-xs" style={{ color: "var(--muted)" }}>
+                        {dest.detail}
+                      </div>
                     </div>
-                    <div className="text-xs" style={{ color: "var(--muted)" }}>
-                      {dest.detail}
-                    </div>
+                    <ArrowRight
+                      size={14}
+                      className="transition-transform duration-200 group-hover:translate-x-1"
+                      style={{ color: "var(--accent)" }}
+                      aria-hidden="true"
+                    />
                   </div>
-                  <ArrowRight size={14} style={{ color: "var(--accent)" }} aria-hidden="true" />
+                  <div data-hairline className="h-px w-full origin-left" style={{ backgroundColor: "var(--line)" }} />
                 </Link>
               ))}
             </div>

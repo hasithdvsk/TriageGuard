@@ -112,6 +112,21 @@
 
 .tg-card-interactive:hover {
   border-color: rgba(217, 165, 58, 0.52);
+  transform: translateY(-2px);
+}
+
+.tg-glass-dock-card {
+  background: linear-gradient(155deg, rgba(23, 25, 23, 0.84) 0%, rgba(6, 17, 12, 0.72) 100%);
+  border: 1px solid rgba(125, 139, 94, 0.28);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: border-color 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+}
+
+.tg-glass-dock-card:hover {
+  border-color: rgba(217, 165, 58, 0.6);
+  transform: translateY(-4px);
+  background: linear-gradient(155deg, rgba(30, 33, 31, 0.94) 0%, rgba(6, 17, 12, 0.88) 100%);
 }
 
 .tg-badge {

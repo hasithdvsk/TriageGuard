@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import Lenis from "lenis";
 import { api, type MetricsPayload } from "../api/client";
@@ -12,6 +12,7 @@ import {
   buildSafetyRailsTimeline,
   buildSolutionTimeline,
 } from "../animations/timelines";
+import { LandingPreloader } from "../components/LandingPreloader";
 import { SideProgress } from "../components/SideProgress";
 import { SceneHero } from "../components/scenes/SceneHero";
 import { SceneProblem } from "../components/scenes/SceneProblem";
@@ -37,6 +38,11 @@ export function LandingPage() {
   const activeIndexRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [metrics, setMetrics] = useState<MetricsPayload | null>(null);
+  const [preloaderDone, setPreloaderDone] = useState(false);
+
+  const handlePreloaderComplete = useCallback(() => {
+    setPreloaderDone(true);
+  }, []);
 
   useEffect(() => {
     api.metrics().then(setMetrics).catch(() => {});
@@ -114,7 +120,7 @@ export function LandingPage() {
     };
   }, []);
 
-  // Build GSAP timelines once after fonts are ready so SplitText & pin measurements stay exact
+  // Build scroll timelines once after fonts are ready; trigger hero reveal after preloader clears
   useGSAP(
     () => {
       const root = containerRef.current;
@@ -125,7 +131,6 @@ export function LandingPage() {
 
       const init = () => {
         if (cancelled) return;
-        const s1 = root.querySelector<HTMLElement>("#scene-1");
         const s2 = root.querySelector<HTMLElement>("#scene-2");
         const s3 = root.querySelector<HTMLElement>("#scene-3");
         const s4 = root.querySelector<HTMLElement>("#scene-4");
@@ -133,7 +138,6 @@ export function LandingPage() {
         const s6 = root.querySelector<HTMLElement>("#scene-6");
         const s7 = root.querySelector<HTMLElement>("#scene-7");
 
-        if (s1) mms.push(buildHeroTimeline(s1));
         if (s2) mms.push(buildProblemTimeline(s2));
         if (s3) mms.push(buildSolutionTimeline(s3));
         if (s4) mms.push(buildHowItWorksTimeline(s4));
@@ -160,6 +164,17 @@ export function LandingPage() {
     { scope: containerRef, dependencies: [] }
   );
 
+  useGSAP(
+    () => {
+      if (!preloaderDone) return;
+      const s1 = containerRef.current?.querySelector<HTMLElement>("#scene-1");
+      if (!s1) return;
+      const mm = buildHeroTimeline(s1);
+      return () => mm.revert();
+    },
+    { scope: containerRef, dependencies: [preloaderDone] }
+  );
+
   // Refresh ScrollTrigger measurements cleanly once live metrics populate Scene 6
   useEffect(() => {
     if (metrics) {
@@ -169,6 +184,7 @@ export function LandingPage() {
 
   return (
     <div ref={containerRef}>
+      <LandingPreloader onComplete={handlePreloaderComplete} />
       <SideProgress
         scenes={SCENES}
         activeIndex={activeIndex}

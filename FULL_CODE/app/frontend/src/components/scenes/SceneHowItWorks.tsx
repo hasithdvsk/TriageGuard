@@ -48,6 +48,13 @@ export function SceneHowItWorks() {
             <h2 data-scene-heading className="type-40 font-heading" style={{ color: "var(--ink)" }}>
               Four deterministic and ML stages under 200 ms.
             </h2>
+            <div className="h-[2px] w-full max-w-md rounded-full overflow-hidden mt-2" style={{ backgroundColor: "var(--line)" }}>
+              <div
+                data-how-progress
+                className="h-full w-full origin-left rounded-full"
+                style={{ backgroundColor: "var(--accent)", transform: "scaleX(0.25)" }}
+              />
+            </div>
           </div>
 
           <div data-how-viewport className="col-span-12 overflow-hidden">

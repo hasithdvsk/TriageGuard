@@ -7,15 +7,15 @@ interface SceneResultsProps {
 }
 
 export function SceneResults({ metrics }: SceneResultsProps) {
-  const vm = metrics?.validation_metrics;
-  const sim = metrics?.queue_simulation;
+  const vm = metrics?.validation_metrics ?? metrics?.documented_benchmark;
+  const sim = metrics?.queue_simulation ?? metrics?.documented_queue_simulation;
 
   const emergencyRecallPct = vm ? vm.emergency_recall * 100 : 96.74;
   const primaryScore = vm ? vm.primary_score : 0.8412;
   const safetyScore = vm ? vm.normalised_safety_score : 0.8611;
   const deptAccuracyPct = vm ? vm.department_accuracy * 100 : 89.33;
-  const waitReductionPct = sim ? sim.emergency_wait_reduction_pct : 99.0;
-  const medianLatencyMs = vm ? vm.single_patient_inference_ms : 67.3;
+  const waitReductionPct = sim ? sim.emergency_wait_reduction_pct : 96.3;
+  const medianLatencyMs = vm ? vm.single_patient_inference_ms : 67.43;
   const abstainCaught = vm ? vm.n_abstain_on_unassessable : 99;
   const abstainTotal = vm ? vm.n_unassessable_in_truth : 99;
 
@@ -91,7 +91,11 @@ export function SceneResults({ metrics }: SceneResultsProps) {
             </p>
           </div>
 
-          <div className="col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 border-y py-8" style={{ borderColor: "var(--line)" }}>
+          <div
+            data-clip-reveal
+            className="col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 border-y py-8"
+            style={{ borderColor: "var(--line)" }}
+          >
             {cards.map((card) => (
               <article
                 key={card.label}

@@ -5,10 +5,38 @@ export function SceneProblem() {
     <section
       id="scene-2"
       data-scene="1"
-      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-20 border-t"
+      className="relative min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-20 border-t overflow-hidden"
       style={{ borderColor: "var(--line)" }}
     >
-      <div className="tg-container">
+      {/* Sweeping multi-strand architectural ECG/flow contour lines */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 1440 460"
+        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 w-full opacity-25"
+        fill="none"
+      >
+        <path
+          data-wave-path
+          d="M-60 360 C 260 360, 420 80, 740 120 C 1060 160, 1180 340, 1500 220"
+          stroke="rgba(217, 165, 58, 0.5)"
+          strokeWidth="1.2"
+        />
+        <path
+          data-wave-path
+          d="M-60 385 C 280 375, 440 110, 760 145 C 1080 180, 1200 355, 1500 245"
+          stroke="rgba(125, 139, 94, 0.45)"
+          strokeWidth="1"
+          strokeDasharray="6 6"
+        />
+        <path
+          data-wave-path
+          d="M-60 410 C 300 390, 460 140, 780 170 C 1100 200, 1220 370, 1500 270"
+          stroke="rgba(217, 165, 58, 0.25)"
+          strokeWidth="1"
+        />
+      </svg>
+
+      <div className="tg-container relative z-10">
         <div className="tg-grid gap-y-10">
           <div className="col-span-12 lg:col-span-8 flex flex-col gap-5">
             <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
@@ -23,7 +51,11 @@ export function SceneProblem() {
           </div>
 
           {/* Two-Lane Wait Time Comparison */}
-          <div className="col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2 border-t" style={{ borderColor: "var(--line)" }}>
+          <div
+            data-clip-reveal
+            className="col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2 border-t"
+            style={{ borderColor: "var(--line)" }}
+          >
             <div className="lg:col-span-8 pt-6 flex flex-col gap-5">
               <div className="flex flex-wrap items-center gap-3" aria-label="FCFS queue visualization">
                 {GREY_DOTS.map((dot) => (

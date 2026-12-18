@@ -50,10 +50,32 @@ export function SceneSolution() {
     <section
       id="scene-3"
       data-scene="2"
-      className="min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t"
+      className="relative min-h-[calc(100vh-4rem)] scroll-mt-16 flex items-center py-16 border-t overflow-hidden"
       style={{ borderColor: "var(--line)" }}
     >
-      <div className="tg-container">
+      {/* Subtle botanical/clinical arc watermark */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 600 600"
+        className="pointer-events-none absolute -left-24 bottom-0 w-[440px] opacity-15"
+        fill="none"
+      >
+        <path
+          data-wave-path
+          d="M40 560 C 120 380, 260 220, 480 80"
+          stroke="rgba(217, 165, 58, 0.55)"
+          strokeWidth="1.2"
+        />
+        <path
+          data-wave-path
+          d="M80 560 C 180 410, 320 270, 520 140"
+          stroke="rgba(125, 139, 94, 0.5)"
+          strokeWidth="1"
+        />
+        <circle data-wave-path cx="340" cy="240" r="140" stroke="rgba(217, 165, 58, 0.28)" strokeWidth="1" />
+      </svg>
+
+      <div className="tg-container relative z-10">
         <div className="tg-grid gap-y-8">
           <div className="col-span-12 lg:col-span-9 flex flex-col gap-4">
             <span className="text-xs font-mono uppercase tracking-widest" style={{ color: "var(--accent)" }}>
@@ -65,7 +87,11 @@ export function SceneSolution() {
           </div>
 
           {/* Animated Promotion Lane + Interactive Data Transform */}
-          <div className="col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-8 border-y py-6" style={{ borderColor: "var(--line)" }}>
+          <div
+            data-clip-reveal
+            className="col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-8 border-y py-6"
+            style={{ borderColor: "var(--line)" }}
+          >
             <div className="lg:col-span-6 flex flex-col justify-center overflow-hidden">
               <div className="relative flex items-center gap-3 sm:gap-4 py-3">
                 {QUEUE_SLOTS.map((slot) => (

@@ -7,14 +7,88 @@ import { ANIM_CONFIG, SplitText, gsap } from "./config";
 
 const PIN_TOP_OFFSET = "top 64px";
 
-/** Scene 1: Hero entrance + cascading Brass/Olive/Crimson architectural frame reveal */
+function animateSplitHeading(tl: gsap.core.Timeline, heading: HTMLElement | null, position?: gsap.Position): void {
+  if (!heading) return;
+  const split = new SplitText(heading, { type: "lines", mask: "lines" });
+  tl.from(
+    split.lines,
+    {
+      y: ANIM_CONFIG.yReveal,
+      opacity: 0,
+      duration: ANIM_CONFIG.durLine,
+      stagger: ANIM_CONFIG.staggerLine,
+      ease: ANIM_CONFIG.easeHero,
+      clearProps: "transform",
+    },
+    position,
+  );
+}
+
+function animateWavePaths(root: HTMLElement): void {
+  const paths = root.querySelectorAll<SVGGeometryElement>("[data-wave-path]");
+  paths.forEach((p, idx) => {
+    if (typeof p.getTotalLength !== "function") return;
+    const len = p.getTotalLength();
+    gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });
+    gsap.to(p, {
+      strokeDashoffset: 0,
+      ease: "none",
+      scrollTrigger: {
+        trigger: root,
+        start: "top 85%",
+        end: "bottom 45%",
+        scrub: 0.7 + idx * 0.1,
+      },
+    });
+  });
+}
+
+function animateClipReveals(root: HTMLElement): void {
+  const els = root.querySelectorAll<HTMLElement>("[data-clip-reveal]");
+  els.forEach((el) => {
+    gsap.fromTo(
+      el,
+      { clipPath: "inset(6% 0% 6% 0% round 16px)", opacity: 0, scale: 0.985 },
+      {
+        clipPath: "inset(0% 0% 0% 0% round 16px)",
+        opacity: 1,
+        scale: 1,
+        duration: 0.65,
+        ease: ANIM_CONFIG.easeHero,
+        clearProps: "clipPath,transform,opacity",
+        scrollTrigger: { trigger: el, start: "top 82%", once: true },
+      },
+    );
+  });
+}
+
+function animateHairlines(tl: gsap.core.Timeline, root: HTMLElement, position: gsap.Position = "-=0.25"): void {
+  const lines = root.querySelectorAll<HTMLElement>("[data-hairline]");
+  if (!lines.length) return;
+  tl.from(
+    lines,
+    {
+      scaleX: 0,
+      transformOrigin: "left center",
+      duration: 0.45,
+      stagger: 0.05,
+      ease: ANIM_CONFIG.easePrimary,
+      clearProps: "transform",
+    },
+    position,
+  );
+}
+
+/** Scene 1: Hero entrance + 4-card glass dock + Brass/Olive/Crimson frame reveal */
 export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
   const mm = gsap.matchMedia();
   const heading = root.querySelector<HTMLElement>("[data-hero-title]");
   const sub = root.querySelector<HTMLElement>("[data-hero-sub]");
   const cta = root.querySelector<HTMLElement>("[data-hero-cta]");
+  const trust = root.querySelector<HTMLElement>("[data-hero-trust]");
   const beam = root.querySelector<HTMLElement>("[data-hero-beam]");
   const frames = root.querySelectorAll<HTMLElement>("[data-hero-frame]");
+  const dockCards = root.querySelectorAll<HTMLElement>("[data-hero-dock]");
 
   mm.add(
     {
@@ -23,7 +97,7 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
     },
     (ctx) => {
       if (ctx.conditions?.reduce) {
-        gsap.from([heading, sub, cta, ...Array.from(frames)].filter(Boolean), {
+        gsap.from([heading, sub, cta, trust, ...Array.from(frames), ...Array.from(dockCards)].filter(Boolean), {
           opacity: 0,
           duration: ANIM_CONFIG.durToolFade,
         });
@@ -31,35 +105,28 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
       }
       const tl = gsap.timeline();
       if (beam) {
-        tl.from(beam, { opacity: 0, scaleY: 0.75, duration: 0.45, ease: ANIM_CONFIG.easeHero }, 0);
+        tl.from(beam, { opacity: 0, scaleY: 0.75, duration: 0.5, ease: ANIM_CONFIG.easeHero }, 0);
       }
-      if (heading) {
-        const split = new SplitText(heading, { type: "lines", mask: "lines" });
-        tl.from(
-          split.lines,
-          {
-            y: ANIM_CONFIG.yReveal,
-            opacity: 0,
-            duration: ANIM_CONFIG.durLine,
-            stagger: ANIM_CONFIG.staggerLine,
-            ease: ANIM_CONFIG.easeHero,
-            clearProps: "transform",
-          },
-          0.05
-        );
-      }
+      animateSplitHeading(tl, heading, 0.04);
       if (sub) {
         tl.from(
           sub,
           { y: 20, opacity: 0, duration: ANIM_CONFIG.durCard, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
-          "-=0.45"
+          "-=0.4",
         );
       }
       if (cta) {
         tl.from(
           cta,
           { y: 16, opacity: 0, duration: ANIM_CONFIG.durCard, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
-          "-=0.4"
+          "-=0.32",
+        );
+      }
+      if (trust) {
+        tl.from(
+          trust,
+          { y: 14, opacity: 0, duration: 0.35, ease: ANIM_CONFIG.easePrimary, clearProps: "transform,opacity" },
+          "-=0.25",
         );
       }
       if (frames.length) {
@@ -70,14 +137,13 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
             y: 16,
             opacity: 0,
             scale: 0.96,
-            duration: 0.42,
-            stagger: 0.05,
+            duration: 0.48,
+            stagger: 0.06,
             ease: ANIM_CONFIG.easeHero,
             clearProps: "transform,opacity",
           },
-          0.08
+          0.08,
         );
-        // Subtle ambient float on the outer architectural frames
         gsap.to(frames, {
           y: -6,
           duration: 3.2,
@@ -85,7 +151,21 @@ export function buildHeroTimeline(root: HTMLElement): gsap.MatchMedia {
           ease: "sine.inOut",
         });
       }
-    }
+      if (dockCards.length) {
+        tl.from(
+          dockCards,
+          {
+            y: 28,
+            opacity: 0,
+            duration: 0.44,
+            stagger: 0.07,
+            ease: ANIM_CONFIG.easeHero,
+            clearProps: "transform,opacity",
+          },
+          0.22,
+        );
+      }
+    },
   );
   return mm;
 }
@@ -107,20 +187,12 @@ export function buildProblemTimeline(root: HTMLElement): gsap.MatchMedia {
         gsap.set(dots, { opacity: 1 });
         return;
       }
+      animateWavePaths(root);
+      animateClipReveals(root);
       const tl = gsap.timeline({
         scrollTrigger: { trigger: root, start: "top 72%", once: true },
       });
-      if (heading) {
-        const split = new SplitText(heading, { type: "lines", mask: "lines" });
-        tl.from(split.lines, {
-          y: ANIM_CONFIG.yReveal,
-          opacity: 0,
-          duration: ANIM_CONFIG.durLine,
-          stagger: ANIM_CONFIG.staggerLine,
-          ease: ANIM_CONFIG.easeHero,
-          clearProps: "transform",
-        });
-      }
+      animateSplitHeading(tl, heading);
       if (dots.length) {
         tl.from(
           dots,
@@ -168,6 +240,9 @@ export function buildSolutionTimeline(root: HTMLElement): gsap.MatchMedia {
         gsap.set([heroDot, ...Array.from(slots), ...Array.from(captions)], { opacity: 1 });
         return;
       }
+
+      animateWavePaths(root);
+      animateClipReveals(root);
 
       if (captions.length) {
         gsap.from(captions, {
@@ -223,6 +298,7 @@ export function buildHowItWorksTimeline(root: HTMLElement): gsap.MatchMedia {
   const viewport = root.querySelector<HTMLElement>("[data-how-viewport]");
   const track = root.querySelector<HTMLElement>("[data-how-track]");
   const cards = root.querySelectorAll<HTMLElement>("[data-how-step]");
+  const progress = root.querySelector<HTMLElement>("[data-how-progress]");
 
   mm.add(
     {
@@ -235,9 +311,7 @@ export function buildHowItWorksTimeline(root: HTMLElement): gsap.MatchMedia {
       if (ctx.conditions?.desktop && viewport && track && cards.length) {
         const getScrollDistance = () => Math.max(0, track.scrollWidth - viewport.clientWidth);
 
-        gsap.to(track, {
-          x: () => -getScrollDistance(),
-          ease: "none",
+        const tl = gsap.timeline({
           scrollTrigger: {
             trigger: root,
             start: PIN_TOP_OFFSET,
@@ -248,6 +322,10 @@ export function buildHowItWorksTimeline(root: HTMLElement): gsap.MatchMedia {
             invalidateOnRefresh: true,
           },
         });
+        tl.to(track, { x: () => -getScrollDistance(), ease: "none" }, 0);
+        if (progress) {
+          tl.to(progress, { scaleX: 1, ease: "none" }, 0);
+        }
       } else if (cards.length) {
         gsap.from(cards, {
           y: 24,
@@ -264,7 +342,7 @@ export function buildHowItWorksTimeline(root: HTMLElement): gsap.MatchMedia {
   return mm;
 }
 
-/** Scene 5: Safety rails (3 rule cards reveal cleanly) */
+/** Scene 5: Safety rails (3 rule cards + clip-revealed API panel + hairlines) */
 export function buildSafetyRailsTimeline(root: HTMLElement): gsap.MatchMedia {
   const mm = gsap.matchMedia();
   const heading = root.querySelector<HTMLElement>("[data-scene-heading]");
@@ -284,20 +362,11 @@ export function buildSafetyRailsTimeline(root: HTMLElement): gsap.MatchMedia {
         });
         return;
       }
+      animateClipReveals(root);
       const tl = gsap.timeline({
         scrollTrigger: { trigger: root, start: "top 72%", once: true },
       });
-      if (heading) {
-        const split = new SplitText(heading, { type: "lines", mask: "lines" });
-        tl.from(split.lines, {
-          y: ANIM_CONFIG.yReveal,
-          opacity: 0,
-          duration: ANIM_CONFIG.durLine,
-          stagger: ANIM_CONFIG.staggerLine,
-          ease: ANIM_CONFIG.easeHero,
-          clearProps: "transform",
-        });
-      }
+      animateSplitHeading(tl, heading);
       if (cards.length) {
         tl.from(
           cards,
@@ -312,6 +381,7 @@ export function buildSafetyRailsTimeline(root: HTMLElement): gsap.MatchMedia {
           "-=0.4"
         );
       }
+      animateHairlines(tl, root, "-=0.3");
     }
   );
   return mm;
@@ -331,20 +401,11 @@ export function buildResultsTimeline(root: HTMLElement): gsap.MatchMedia {
     },
     (ctx) => {
       if (ctx.conditions?.reduce) return;
+      animateClipReveals(root);
       const tl = gsap.timeline({
         scrollTrigger: { trigger: root, start: "top 72%", once: true },
       });
-      if (heading) {
-        const split = new SplitText(heading, { type: "lines", mask: "lines" });
-        tl.from(split.lines, {
-          y: ANIM_CONFIG.yReveal,
-          opacity: 0,
-          duration: ANIM_CONFIG.durLine,
-          stagger: ANIM_CONFIG.staggerLine,
-          ease: ANIM_CONFIG.easeHero,
-          clearProps: "transform",
-        });
-      }
+      animateSplitHeading(tl, heading);
       if (cards.length) {
         tl.from(
           cards,
@@ -382,11 +443,12 @@ export function buildResultsTimeline(root: HTMLElement): gsap.MatchMedia {
   return mm;
 }
 
-/** Scene 7: Responsibility + CTA */
+/** Scene 7: Responsibility + CTA + Directory hairlines */
 export function buildResponsibilityTimeline(root: HTMLElement): gsap.MatchMedia {
   const mm = gsap.matchMedia();
   const heading = root.querySelector<HTMLElement>("[data-scene-heading]");
   const items = root.querySelectorAll<HTMLElement>("[data-resp-item]");
+  const rows = root.querySelectorAll<HTMLElement>("[data-resp-row]");
 
   mm.add(
     {
@@ -398,17 +460,7 @@ export function buildResponsibilityTimeline(root: HTMLElement): gsap.MatchMedia 
       const tl = gsap.timeline({
         scrollTrigger: { trigger: root, start: "top 75%", once: true },
       });
-      if (heading) {
-        const split = new SplitText(heading, { type: "lines", mask: "lines" });
-        tl.from(split.lines, {
-          y: ANIM_CONFIG.yReveal,
-          opacity: 0,
-          duration: ANIM_CONFIG.durLine,
-          stagger: ANIM_CONFIG.staggerLine,
-          ease: ANIM_CONFIG.easeHero,
-          clearProps: "transform",
-        });
-      }
+      animateSplitHeading(tl, heading);
       if (items.length) {
         tl.from(
           items,
@@ -423,6 +475,21 @@ export function buildResponsibilityTimeline(root: HTMLElement): gsap.MatchMedia 
           "-=0.4"
         );
       }
+      if (rows.length) {
+        tl.from(
+          rows,
+          {
+            y: 14,
+            opacity: 0,
+            duration: 0.34,
+            stagger: 0.05,
+            ease: ANIM_CONFIG.easePrimary,
+            clearProps: "transform,opacity",
+          },
+          "-=0.3",
+        );
+      }
+      animateHairlines(tl, root, "-=0.35");
     }
   );
   return mm;
