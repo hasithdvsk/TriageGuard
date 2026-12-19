@@ -422,6 +422,114 @@ def _finalize_scanned_result(
     }
 
 
+def _parse_structured_record(
+    structured: dict[str, Any],
+    parsed: dict[str, Any],
+    line_audit: list[dict[str, Any]],
+    unmapped_lines: list[str],
+) -> None:
+    """Map keys from a structured JSON/CSV slip while preserving unmapped fields verbatim."""
+    for k, v in structured.items():
+        raw_line = f"{k}: {v}"
+        mapped: list[str] = []
+        alias = _FIELD_ALIAS_MAP.get(_clean_key_label(str(k)))
+        ok = alias is not None and _apply_mapped_field(alias, str(v or ""), parsed, mapped)
+        status = "mapped" if ok else "preserved_note"
+        if not ok and str(v or "").strip():
+            unmapped_lines.append(raw_line)
+        line_audit.append({
+            "line_no": len(line_audit) + 1,
+            "raw_line": raw_line,
+            "status": status,
+            "mapped_fields": mapped,
+        })
+
+
+def _process_segmented_line(
+    line: str,
+    segments: list[str],
+    parsed: dict[str, Any],
+    line_audit: list[dict[str, Any]],
+    unmapped_lines: list[str],
+) -> str | None:
+    """Process a multi-segment key-value line (e.g. 'Weight: 71 kg | Phone: ...')."""
+    mapped: list[str] = []
+    line_unmapped_parts: list[str] = []
+    active_multiline_field: str | None = None
+    multiline_targets = {"chief_complaint", "known_conditions", "current_medications"}
+
+    for seg in segments:
+        kv = re.match(r"^([A-Za-z0-9_ /().-]{1,32})\s*[:=]\s*(.+)$", seg)
+        if kv:
+            alias = _FIELD_ALIAS_MAP.get(_clean_key_label(kv.group(1)))
+            if alias and _apply_mapped_field(alias, kv.group(2), parsed, mapped):
+                active_multiline_field = alias if alias in multiline_targets else None
+                continue
+        _extract_inline_vitals_and_demographics(seg, parsed, mapped)
+        line_unmapped_parts.append(seg)
+
+    if mapped and not line_unmapped_parts:
+        line_audit.append({
+            "line_no": len(line_audit) + 1,
+            "raw_line": line,
+            "status": "mapped",
+            "mapped_fields": list(dict.fromkeys(mapped)),
+        })
+    else:
+        unmapped_lines.append(" | ".join(line_unmapped_parts) if line_unmapped_parts else line)
+        line_audit.append({
+            "line_no": len(line_audit) + 1,
+            "raw_line": line,
+            "status": "mapped" if mapped and not line_unmapped_parts else "preserved_note",
+            "mapped_fields": list(dict.fromkeys(mapped)),
+        })
+    return active_multiline_field
+
+
+def _process_single_line(
+    line: str,
+    active_multiline_field: str | None,
+    parsed: dict[str, Any],
+    line_audit: list[dict[str, Any]],
+    unmapped_lines: list[str],
+) -> str | None:
+    """Process one non-empty plain-text line and return the active multi-line target field."""
+    mapped: list[str] = []
+    multiline_targets = {"chief_complaint", "known_conditions", "current_medications"}
+    kv_match = re.match(r"^([A-Za-z0-9_ /().-]{1,32})\s*[:=]\s*(.*)$", line)
+
+    if kv_match:
+        key_raw, val_raw = kv_match.group(1), kv_match.group(2).strip()
+        alias = _FIELD_ALIAS_MAP.get(_clean_key_label(key_raw))
+        if alias in multiline_targets and not val_raw:
+            line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": [alias]})
+            return alias
+        if alias and _apply_mapped_field(alias, val_raw, parsed, mapped):
+            line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": list(dict.fromkeys(mapped))})
+            return alias if alias in multiline_targets else None
+        _extract_inline_vitals_and_demographics(line, parsed, mapped)
+        unmapped_lines.append(line)
+        line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "preserved_note", "mapped_fields": list(dict.fromkeys(mapped))})
+        return None
+
+    if active_multiline_field is not None:
+        sep = " " if active_multiline_field == "chief_complaint" else "; "
+        _append_text_field(parsed, active_multiline_field, line, sep=sep)
+        line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": [active_multiline_field]})
+        return active_multiline_field
+
+    _extract_inline_vitals_and_demographics(line, parsed, mapped)
+    if not parsed.get("chief_complaint") and len(line) >= 4 and not re.match(r"^(opd|chandrapuri|hospital|form|intake)\b", line, re.I):
+        _append_text_field(parsed, "chief_complaint", line, sep=" ")
+        mapped.append("chief_complaint")
+        status = "mapped"
+    else:
+        unmapped_lines.append(line)
+        status = "preserved_note"
+    line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": status, "mapped_fields": list(dict.fromkeys(mapped))})
+    return None
+
+
 def parse_physical_form_text(
     raw_text: str,
     source_name: str = "scanned_form",
@@ -436,20 +544,7 @@ def parse_physical_form_text(
     unmapped_lines: list[str] = []
 
     if structured is not None:
-        for k, v in structured.items():
-            raw_line = f"{k}: {v}"
-            mapped: list[str] = []
-            alias = _FIELD_ALIAS_MAP.get(_clean_key_label(str(k)))
-            ok = alias is not None and _apply_mapped_field(alias, str(v or ""), parsed, mapped)
-            status = "mapped" if ok else "preserved_note"
-            if not ok and str(v or "").strip():
-                unmapped_lines.append(raw_line)
-            line_audit.append({
-                "line_no": len(line_audit) + 1,
-                "raw_line": raw_line,
-                "status": status,
-                "mapped_fields": mapped,
-            })
+        _parse_structured_record(structured, parsed, line_audit, unmapped_lines)
         return _finalize_scanned_result(
             normalized_text, parsed, line_audit, unmapped_lines, source_name, ocr_engine, image_meta
         )
@@ -460,69 +555,13 @@ def parse_physical_form_text(
         if not line:
             active_multiline_field = None
             continue
-
-        mapped = []
-        # Support multiple semicolon/pipe key-value segments on one line (e.g. "Age: 64 | Sex: M")
         segments = [seg.strip() for seg in re.split(r"\s*[|;]\s*(?=[A-Za-z0-9_ /]{2,24}\s*[:=])", line) if seg.strip()]
         if len(segments) > 1:
-            line_unmapped_parts: list[str] = []
-            for seg in segments:
-                kv = re.match(r"^([A-Za-z0-9_ /().-]{1,32})\s*[:=]\s*(.+)$", seg)
-                if kv:
-                    alias = _FIELD_ALIAS_MAP.get(_clean_key_label(kv.group(1)))
-                    if alias and _apply_mapped_field(alias, kv.group(2), parsed, mapped):
-                        active_multiline_field = alias if alias in {"chief_complaint", "known_conditions", "current_medications"} else None
-                        continue
-                _extract_inline_vitals_and_demographics(seg, parsed, mapped)
-                line_unmapped_parts.append(seg)
-            if mapped and not line_unmapped_parts:
-                line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": list(dict.fromkeys(mapped))})
-            else:
-                preserved_entry = " | ".join(line_unmapped_parts) if line_unmapped_parts else line
-                unmapped_lines.append(preserved_entry)
-                line_audit.append({
-                    "line_no": len(line_audit) + 1,
-                    "raw_line": line,
-                    "status": "mapped" if mapped and not line_unmapped_parts else "preserved_note",
-                    "mapped_fields": list(dict.fromkeys(mapped)),
-                })
-            continue
-
-        kv_match = re.match(r"^([A-Za-z0-9_ /().-]{1,32})\s*[:=]\s*(.*)$", line)
-        if kv_match:
-            key_raw, val_raw = kv_match.group(1), kv_match.group(2).strip()
-            alias = _FIELD_ALIAS_MAP.get(_clean_key_label(key_raw))
-            if alias in {"chief_complaint", "known_conditions", "current_medications"} and not val_raw:
-                active_multiline_field = alias
-                line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": [alias]})
-                continue
-            if alias and _apply_mapped_field(alias, val_raw, parsed, mapped):
-                active_multiline_field = alias if alias in {"chief_complaint", "known_conditions", "current_medications"} else None
-                line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": list(dict.fromkeys(mapped))})
-                continue
-            active_multiline_field = None
-            _extract_inline_vitals_and_demographics(line, parsed, mapped)
-            unmapped_lines.append(line)
-            line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "preserved_note", "mapped_fields": list(dict.fromkeys(mapped))})
-            continue
-
-        # Continuation line for multi-line chief complaint / conditions / medications
-        if active_multiline_field is not None:
-            sep = " " if active_multiline_field == "chief_complaint" else "; "
-            _append_text_field(parsed, active_multiline_field, line, sep=sep)
-            line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": "mapped", "mapped_fields": [active_multiline_field]})
-            continue
-
-        # Unlabeled free-form clinical line: extract any inline vitals/demographics AND keep verbatim note
-        _extract_inline_vitals_and_demographics(line, parsed, mapped)
-        if not parsed.get("chief_complaint") and len(line) >= 4 and not re.match(r"^(opd|chandrapuri|hospital|form|intake)\b", line, re.I):
-            _append_text_field(parsed, "chief_complaint", line, sep=" ")
-            mapped.append("chief_complaint")
-            status = "mapped"
+            active_multiline_field = _process_segmented_line(line, segments, parsed, line_audit, unmapped_lines)
         else:
-            unmapped_lines.append(line)
-            status = "preserved_note"
-        line_audit.append({"line_no": len(line_audit) + 1, "raw_line": line, "status": status, "mapped_fields": list(dict.fromkeys(mapped))})
+            active_multiline_field = _process_single_line(
+                line, active_multiline_field, parsed, line_audit, unmapped_lines
+            )
 
     return _finalize_scanned_result(
         normalized_text, parsed, line_audit, unmapped_lines, source_name, ocr_engine, image_meta
