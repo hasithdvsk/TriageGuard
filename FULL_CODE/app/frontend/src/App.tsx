@@ -6,6 +6,7 @@ import { WorkspaceLayout } from "./components/WorkspaceLayout";
 import { LandingPage } from "./pages/LandingPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { TriagePage } from "./pages/TriagePage";
+import { ScanFormPage } from "./pages/ScanFormPage";
 import { SimultaneousPage } from "./pages/SimultaneousPage";
 import { BatchPage } from "./pages/BatchPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -25,6 +26,7 @@ function AppShell() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/dashboard" element={<WorkspaceLayout><DashboardPage /></WorkspaceLayout>} />
             <Route path="/triage" element={<WorkspaceLayout><TriagePage /></WorkspaceLayout>} />
+            <Route path="/scan" element={<WorkspaceLayout><ScanFormPage /></WorkspaceLayout>} />
             <Route path="/simultaneous" element={<WorkspaceLayout><SimultaneousPage /></WorkspaceLayout>} />
             <Route path="/batch" element={<WorkspaceLayout><BatchPage /></WorkspaceLayout>} />
             <Route path="/queue" element={<WorkspaceLayout><QueuePage /></WorkspaceLayout>} />

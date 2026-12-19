@@ -28,9 +28,19 @@ from FULL_CODE.src.config import (  # noqa: E402
     RED_FLAG_CODES,
 )
 
+from FULL_CODE.src.form_scanner import (  # noqa: E402
+    extract_text_from_pdf_bytes,
+    inspect_and_prepare_image,
+    parse_physical_form_text,
+)
+
 from .assistant import answer_query, extract_intake_hints  # noqa: E402
 from .auth import issue_clinician_token, require_clinician, verify_clinician_token, verify_pin  # noqa: E402
-from .providers import get_provider_status, transcribe_audio_with_groq  # noqa: E402
+from .providers import (  # noqa: E402
+    extract_form_text_with_gemini_vision,
+    get_provider_status,
+    transcribe_audio_with_groq,
+)
 from .schemas import (  # noqa: E402
     AssignDoctorRequest,
     BatchRequest,
@@ -40,6 +50,7 @@ from .schemas import (  # noqa: E402
     LoginRequest,
     OverrideRequest,
     RetriageRequest,
+    ScanFormTextRequest,
 )
 from .service import SAMPLE_PRESETS, TriageService  # noqa: E402
 
@@ -109,6 +120,7 @@ def _wants_html(request: Request) -> bool:
 @app.get("/")
 @app.get("/dashboard")
 @app.get("/triage")
+@app.get("/scan")
 @app.get("/simultaneous")
 @app.get("/batch")
 @app.get("/rules")
@@ -369,6 +381,82 @@ def assistant_chat(req: ChatRequest) -> dict[str, Any]:
 def assistant_parse_intake(req: ChatRequest) -> dict[str, Any]:
     hints = extract_intake_hints(req.message)
     return {"hints": hints, "chief_complaint": req.message.strip()}
+
+
+@app.post("/intake/parse-scan-text")
+def intake_parse_scan_text(req: ScanFormTextRequest) -> dict[str, Any]:
+    """Convert raw OCR or scanned paper-form text into a lossless digital intake form."""
+    return parse_physical_form_text(
+        raw_text=req.raw_text,
+        source_name=req.source_name,
+        ocr_engine=req.ocr_engine,
+    )
+
+
+@app.post("/intake/scan-form")
+async def intake_scan_form(
+    file: UploadFile = File(...),
+    ocr_text: str = Form(default=""),
+) -> dict[str, Any]:
+    """Scan an uploaded physical intake form (image, PDF, or text slip) with zero data loss."""
+    max_bytes = 10 * 1024 * 1024
+    raw_bytes = await file.read(max_bytes + 1)
+    if len(raw_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded form exceeds 10 MB limit")
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded form file is empty")
+
+    filename = (file.filename or "scanned_form").strip()
+    lower_name = filename.lower()
+    content_type = (file.content_type or "").lower()
+    supplied_ocr = ocr_text.strip()
+
+    if lower_name.endswith((".txt", ".csv", ".json", ".md")) or content_type.startswith("text/") or content_type == "application/json":
+        decoded = raw_bytes.decode("utf-8", errors="replace")
+        return parse_physical_form_text(decoded, source_name=filename, ocr_engine="direct-text-decode")
+
+    if lower_name.endswith(".pdf") or content_type == "application/pdf":
+        extracted = extract_text_from_pdf_bytes(raw_bytes) or supplied_ocr
+        if not extracted:
+            raise HTTPException(
+                status_code=422,
+                detail="No selectable text found inside scanned PDF. Upload as PNG/JPG image or paste OCR text.",
+            )
+        engine = "pdf-stream-parser" if extracted != supplied_ocr else "client-ocr+pdf"
+        return parse_physical_form_text(extracted, source_name=filename, ocr_engine=engine)
+
+    allowed_image_ext = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+    if not (lower_name.endswith(allowed_image_ext) or content_type.startswith("image/")):
+        raise HTTPException(status_code=415, detail="Unsupported file format. Upload PNG, JPG, WebP, BMP, PDF, TXT, CSV, or JSON.")
+
+    try:
+        prepared_bytes, norm_mime, image_meta = inspect_and_prepare_image(
+            raw_bytes, fallback_mime=content_type or "image/png"
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid or unreadable image file: {exc}") from exc
+
+    vision_text = extract_form_text_with_gemini_vision(prepared_bytes, mime_type=norm_mime)
+    if vision_text:
+        return parse_physical_form_text(
+            vision_text,
+            source_name=filename,
+            ocr_engine="gemini-vision",
+            image_meta=image_meta,
+        )
+
+    if supplied_ocr:
+        return parse_physical_form_text(
+            supplied_ocr,
+            source_name=filename,
+            ocr_engine="browser-tesseract",
+            image_meta=image_meta,
+        )
+
+    raise HTTPException(
+        status_code=422,
+        detail="No OCR transcript provided and cloud Vision API is not configured. Use browser OCR scan on this page.",
+    )
 
 
 @app.get("/reference")

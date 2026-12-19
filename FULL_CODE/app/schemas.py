@@ -100,3 +100,11 @@ class LoginRequest(BaseModel):
 
     pin: str = Field(..., min_length=1, max_length=64)
     clinician_name: str = Field(default="Duty Triage Nurse", min_length=1, max_length=100)
+
+
+class ScanFormTextRequest(BaseModel):
+    """OCR or transcribed text from a physical OPD intake slip for lossless conversion."""
+
+    raw_text: str = Field(..., min_length=1, max_length=20000)
+    source_name: str = Field(default="scanned_form", max_length=160)
+    ocr_engine: str = Field(default="browser-tesseract", max_length=64)

@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Layers,
   LayoutDashboard,
+  ScanLine,
   ShieldAlert,
   Stethoscope,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const WORKSPACE_GROUPS: NavGroup[] = [
     heading: "Intake Desk",
     items: [
       { to: "/triage", label: "Patient Intake", icon: Stethoscope },
+      { to: "/scan", label: "Scan Paper Form", icon: ScanLine },
       { to: "/simultaneous", label: "Simultaneous Rush", icon: Layers },
       { to: "/batch", label: "Batch CSV", icon: FileSpreadsheet },
     ],

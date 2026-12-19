@@ -167,12 +167,52 @@ export interface ProviderStatus {
   preferred_provider: string;
   active_llm: string;
   stt_available: boolean;
+  vision_available?: boolean;
   stt_provider: string;
   configured: {
     groq: boolean;
     nvidia: boolean;
     gemini: boolean;
   };
+}
+
+export interface ScanLineAudit {
+  line_no: number;
+  raw_line: string;
+  status: "mapped" | "preserved_note";
+  mapped_fields: string[];
+}
+
+export interface ScannedFormResponse {
+  digital_form: IntakePayload;
+  raw_ocr_text: string;
+  unmapped_lines: string[];
+  preserved_additional_notes: string;
+  line_audit: ScanLineAudit[];
+  cleaning_preview: {
+    n_usable_vitals: number;
+    was_any_corrected: boolean;
+    warnings: string[];
+    normalized_vitals: {
+      sbp: number | null;
+      dbp: number | null;
+      hr: number | null;
+      temp_c: number | null;
+      spo2_pct: number | null;
+    };
+  };
+  retention_stats: {
+    total_lines: number;
+    mapped_lines: number;
+    preserved_note_lines: number;
+    lost_lines: number;
+    raw_characters: number;
+    character_retention_pct: number;
+  };
+  missing_recommended_fields: string[];
+  source_name: string;
+  ocr_engine: string;
+  image_meta?: Record<string, unknown> | null;
 }
 
 export interface ValidationMetricsSummary {
@@ -393,6 +433,25 @@ export const api = {
     fd.append("file", audioBlob, "voice.webm");
     fd.append("language", language);
     return fetchJson<{ transcript: string; provider: string }>("/assistant/transcribe", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  parseScanText: (rawText: string, sourceName = "scanned_form", ocrEngine = "browser-tesseract") =>
+    fetchJson<ScannedFormResponse>("/intake/parse-scan-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        raw_text: rawText,
+        source_name: sourceName,
+        ocr_engine: ocrEngine,
+      }),
+    }),
+  scanPhysicalForm: (file: File | Blob, filename: string, ocrText = "") => {
+    const fd = new FormData();
+    fd.append("file", file, filename);
+    if (ocrText) fd.append("ocr_text", ocrText);
+    return fetchJson<ScannedFormResponse>("/intake/scan-form", {
       method: "POST",
       body: fd,
     });

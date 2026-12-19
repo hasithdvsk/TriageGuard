@@ -5,6 +5,7 @@ gracefully to TriageGuard's offline deterministic + ML engine when unconfigured 
 """
 from __future__ import annotations
 
+import base64
 from typing import Any
 
 import httpx
@@ -53,6 +54,7 @@ def get_provider_status() -> dict[str, Any]:
         "preferred_provider": LLM_PROVIDER,
         "active_llm": active_llm,
         "stt_available": bool(GROQ_API_KEY),
+        "vision_available": bool(GEMINI_API_KEY),
         "stt_provider": "groq-whisper" if GROQ_API_KEY else "browser-web-speech",
         "configured": configured,
         "models": {
@@ -172,3 +174,47 @@ def generate_grounded_reply(
             continue
 
     return None, "offline"
+
+
+def extract_form_text_with_gemini_vision(image_bytes: bytes, mime_type: str = "image/png") -> str | None:
+    """Transcribe every printed and handwritten line of a scanned physical intake form via Gemini Vision."""
+    if not GEMINI_API_KEY or not image_bytes:
+        return None
+    url = _GEMINI_URL_TEMPLATE.format(model=GEMINI_CHAT_MODEL)
+    headers = {"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY}
+    prompt = (
+        "Transcribe this scanned physical hospital OPD intake form completely line by line as plain `Key: Value` "
+        "and verbatim note lines. Preserve every number, unit, vital sign, checked box ([x]), complaint, "
+        "comorbidity, medication, patient/token identifier, allergy, and handwritten margin remark exactly as written "
+        "so ZERO data is lost. Return only the transcribed lines without markdown fences."
+    )
+    body = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": prompt},
+                    {
+                        "inlineData": {
+                            "mimeType": mime_type,
+                            "data": base64.b64encode(image_bytes).decode("ascii"),
+                        }
+                    },
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": 0.0, "maxOutputTokens": 900},
+    }
+    try:
+        with httpx.Client(timeout=18.0) as client:
+            resp = client.post(url, headers=headers, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        parts = candidates[0].get("content", {}).get("parts") or []
+        text = "".join(str(p.get("text", "")) for p in parts).strip()
+        return text or None
+    except Exception:
+        return None

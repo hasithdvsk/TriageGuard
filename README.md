@@ -14,7 +14,8 @@ TriageGuard solves this in under 200 ms per patient:
 1. **Cleans messy vitals automatically** and flags implausible readings for the nurse.
 2. **Understands multilingual & Hinglish complaints** (11 Indian languages, Devanagari transliteration, shorthand, and negation).
 3. **Prioritizes true emergencies safely** using calibrated machine learning plus hard-coded clinical safety rules that can only escalate urgency (never downgrade), while routing uninformative records to **ABSTAIN** for immediate nurse check.
-4. **Manages the live OPD queue** with single-patient intake, simultaneous rush bay dispatch, batch CSV screening, real-time SLA tracking, and audit-logged clinician overrides.
+4. **Scans physical paper intake forms losslessly (`/scan`)** via browser OCR (`tesseract.js`) or optional Vision AI, converting paper slips into structured digital intake records while keeping 100% of unmapped notes and token/allergy lines intact.
+5. **Manages the live OPD queue** with single-patient intake, simultaneous rush bay dispatch, batch CSV screening, real-time SLA tracking, and audit-logged clinician overrides.
 
 ---
 
@@ -46,6 +47,7 @@ TriageGuard/
     │   ├── train.py              # Temporal validation, 5-fold OOF stacking, isotonic calibration, tuning
     │   ├── predict.py            # Expected-cost argmin decision layer + TriageEngine (<200 ms)
     │   ├── rules_fallback.py     # Deterministic clinical-rules + lexicon fallback when bundle is absent
+    │   ├── form_scanner.py       # Lossless physical paper intake form parser, PDF stream reader & image helper
     │   ├── validator.py          # Submission validator mirroring evaluate.py format checks
     │   └── queue_sim.py          # Stretch goal: 2-doctor FCFS vs Priority queue simulation
     ├── app/                      # Interface & service orchestration
@@ -63,6 +65,7 @@ TriageGuard/
     └── tests/                    # Unit, security/validation & FastAPI integration tests
         ├── test_api.py           # Service logic, endpoint contracts, input validation & CORS checks
         ├── test_cleaning.py      # Vital plausibility & cleaning checks
+        ├── test_form_scanner.py  # Lossless physical-to-digital form scanner unit & API tests
         ├── test_pipeline.py      # Text normalization, <200 ms latency & submission checks
         ├── test_rules.py         # Post-ML escalation & never-downgrade invariants
         └── test_triage.py        # End-to-end clinical rules, cost policy & API integration tests
@@ -70,7 +73,7 @@ TriageGuard/
 
 ### Separation of Responsibilities
 - **Interface (`FULL_CODE/app/main.py`, `schemas.py`, `frontend/`)**: HTTP routes, strict Pydantic request validation, SPA serving, and clinician UI.
-- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/triage_helpers.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,rules_fallback,queue_sim,validator}.py`)**: Deterministic vital cleaning, multilingual voice/chat query routing, escalation rules, fallback triage engine, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
+- **Core Logic (`FULL_CODE/app/service.py`, `FULL_CODE/app/triage_helpers.py`, `FULL_CODE/app/assistant.py`, `FULL_CODE/src/{cleaning,text_norm,rules,rules_fallback,form_scanner,queue_sim,validator}.py`)**: Deterministic vital cleaning, lossless paper-form digitization, multilingual voice/chat query routing, escalation rules, fallback triage engine, queue prioritization, and audit logging — fully testable via `pytest` without starting the web server.
 - **Data + AI (`FULL_CODE/app/{db,providers}.py`, `FULL_CODE/app/schema.sql`, `FULL_CODE/src/{features,train,predict}.py`, `models/`, `data/`)**: Parameterized SQLite persistence (tracked `schema.sql`, gitignored `.db`), optional free-tier LLM clients, feature engineering, 5-fold OOF stacked models, isotonic calibration, and expected-cost optimization.
 - **Tests (`FULL_CODE/tests/`)**: Automated unit, latency, security/CORS/auth, submission-format, and API integration checks.
 
@@ -222,7 +225,7 @@ git archive --format=zip --prefix=ZE26H04_HC01/ HEAD -o ZE26H04_HC01.zip
 ### Pre-Built Code, Starter Pack & Licences
 - **Hackathon Starter Pack**: Synthetic H1 dataset (`data/*.csv`, `data/triage_primer.md`) and official scorer (`FULL_CODE/evaluate.py`) provided by TalentAP Hackathon 2026 (Problem HC-01/H1).
 - **Open-Source Python Libraries**: `numpy` (BSD-3-Clause), `pandas` (BSD-3-Clause), `scikit-learn` (BSD-3-Clause), `scipy` (BSD-3-Clause), `joblib` (BSD-3-Clause), `fastapi` (MIT), `uvicorn` (BSD-3-Clause), `pydantic` (MIT), `python-multipart` (Apache-2.0), `pytest` (MIT), `httpx` (BSD-3-Clause).
-- **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` (MIT), `typescript` (Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
+- **Open-Source Frontend Libraries**: `react` / `react-dom` / `react-router-dom` (MIT), `tailwindcss` / `@tailwindcss/postcss` (MIT), `lucide-react` (ISC), `lenis` (MIT), `vite` (MIT), `typescript` (Apache-2.0), `tesseract.js` (Apache-2.0), `gsap` / `@gsap/react` (GSAP Standard "No Charge" Licence).
 
 ### Originality Declaration & License
 All application code in `FULL_CODE/src/`, `FULL_CODE/app/`, and `FULL_CODE/tests/` was written specifically for **TalentAP Hackathon 2026 (Problem HC-01/H1)** by **Team `ZE26H04`**. No application code was copied from other teams or reused from past projects/hackathons.
